@@ -1,0 +1,108 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-test:
+    name: build + tests (${{ matrix.cxx }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cc: gcc
+            cxx: g++
+          - cc: clang
+            cxx: clang++
+    env:
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libgtest-dev
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+      - name: Build (warnings are errors)
+        run: cmake --build build -- -k 0 2>&1 | tee build.log; ! grep -q "warning:" build.log
+      - name: Unit tests
+        run: cd build && ctest -L unit --output-on-failure
+      - name: Integration tests (localhost)
+        run: cd build && ctest -L integration --output-on-failure --timeout 180
+
+  sanitizers:
+    name: sanitizer (${{ matrix.sanitizer }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sanitizer: address,undefined
+            build_type: Debug
+          - sanitizer: thread
+            build_type: RelWithDebInfo
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libgtest-dev
+      - name: Lower mmap ASLR entropy for TSan
+        if: matrix.sanitizer == 'thread'
+        run: sudo sysctl vm.mmap_rnd_bits=28
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DRTN_SANITIZE=${{ matrix.sanitizer }}
+      - name: Build
+        run: cmake --build build
+      - name: Tests under sanitizer
+        env:
+          ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+          TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
+        run: cd build && ctest --output-on-failure --timeout 300
+
+  lint:
+    name: clang-format + clang-tidy + cppcheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libgtest-dev clang-format clang-tidy cppcheck
+      - name: clang-format
+        run: |
+          clang-format --version
+          find include src tools tests -name '*.hpp' -o -name '*.cpp' | xargs clang-format --dry-run --Werror
+      - name: clang-tidy
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          run-clang-tidy -p build -quiet 'src/|tools/'
+      - name: cppcheck
+        run: |
+          cppcheck --version
+          cppcheck --enable=warning,performance,portability --std=c++17 --language=c++ \
+            --inline-suppr --suppress=missingIncludeSystem --error-exitcode=1 -I include src tools
+
+  netem:
+    name: netem impairment + benchmark smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libgtest-dev iproute2 python3
+          # sch_netem lives in linux-modules-extra on Ubuntu kernels.
+          sudo apt-get install -y "linux-modules-extra-$(uname -r)" || echo "modules-extra not available"
+      - name: netem experiments (quick)
+        run: scripts/netem_experiments.sh --quick
+      - name: Loopback benchmark (quick)
+        run: scripts/bench_loopback.sh --quick
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-quick-results
+          path: |
+            results/netem-quick/
+            results/bench-quick/
+          if-no-files-found: ignore
