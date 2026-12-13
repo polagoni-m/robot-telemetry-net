@@ -34,6 +34,7 @@ struct TcpServer::Session {
   SessionState state = SessionState::AwaitHello;
   std::uint32_t interest = 0;
   bool read_paused = false;
+  bool peer_eof = false;  // peer half-closed: answer what it sent, then close
   std::uint64_t last_rx_ns = 0;
   std::uint64_t last_hb_ns = 0;
   std::uint64_t close_deadline_ns = 0;
@@ -173,13 +174,17 @@ void TcpServer::on_session_event(SessionId id, std::uint32_t events) {
         return;
       }
     } else {
-      if (!process_frames(s)) return;
-      if (st == IoStatus::Error || (st == IoStatus::Eof && !s.read_paused)) {
-        // Peer is gone (or half-closed): push out what we can, then close.
-        s.conn.flush();
+      if (st == IoStatus::Error) {
+        // Reset or other socket error: nothing more can be delivered.
         close_session(id, false);
         return;
       }
+      // EOF only means the peer will send nothing more (it may have half-closed
+      // with shutdown(SHUT_WR) and still be reading). Answer every request it
+      // already sent, flush the replies, then take the normal lingering-close
+      // path; process_frames() starts it once no complete frame is left.
+      if (st == IoStatus::Eof) s.peer_eof = true;
+      if (!process_frames(s)) return;
     }
   }
   if ((events & EPOLLOUT) != 0U) {
@@ -210,6 +215,12 @@ bool TcpServer::process_frames(Session& s) {
       s.read_paused = true;
       stats_->read_pauses.fetch_add(1, std::memory_order_relaxed);
     }
+  }
+  if (s.peer_eof && !s.read_paused &&
+      (s.state == SessionState::AwaitHello || s.state == SessionState::Active)) {
+    // Every complete frame from the half-closed peer has been handled (a
+    // trailing partial frame can never complete): flush, then close.
+    begin_close(s);
   }
   // Optimistic write: most replies fit in the socket buffer, so send now
   // instead of waiting a loop iteration for EPOLLOUT.
@@ -284,10 +295,17 @@ void TcpServer::begin_close(Session& s) {
 
 bool TcpServer::do_flush(Session& s) {
   const SessionId id = s.info.id;
+  const std::uint64_t sent_before = s.conn.counters().bytes_out;
   const IoStatus st = s.conn.flush();
   if (st == IoStatus::Error) {
     close_session(id, true);
     return false;
+  }
+  if (s.read_paused && s.conn.counters().bytes_out != sent_before) {
+    // While paused we do not read, so the peer's heartbeats sit unread in the
+    // kernel. The peer draining our replies is the liveness signal instead;
+    // a peer that stops reading still times out.
+    s.last_rx_ns = mono_ns();
   }
   if (s.read_paused && s.conn.below_low_watermark()) {
     s.read_paused = false;
@@ -304,9 +322,9 @@ bool TcpServer::do_flush(Session& s) {
 
 void TcpServer::update_interest(Session& s) {
   std::uint32_t want = 0;
-  const bool reading =
-      s.state == SessionState::Draining ||
-      ((s.state == SessionState::AwaitHello || s.state == SessionState::Active) && !s.read_paused);
+  const bool reading = s.state == SessionState::Draining ||
+                       ((s.state == SessionState::AwaitHello || s.state == SessionState::Active) &&
+                        !s.read_paused && !s.peer_eof);
   if (reading) want |= EPOLLIN | EPOLLRDHUP;
   if (s.conn.wants_write()) want |= EPOLLOUT;
   if (want != s.interest) {

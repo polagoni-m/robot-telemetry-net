@@ -15,10 +15,14 @@ TEST(Backpressure, ServerStopsReadingFromClientThatDoesNotRead) {
   cfg.limits.send_high_watermark = 256 * 1024;
   cfg.limits.send_low_watermark = 64 * 1024;
   cfg.limits.send_hard_limit = 4 * 1024 * 1024;
+  // Fixed kernel buffers: with autotuning (up to ~4 MiB send + ~6 MiB receive)
+  // the kernel alone could absorb all 9.6 MB and the writer would never block.
+  cfg.rcvbuf = 256 * 1024;
   TcpServer server(cfg);
   server.start();
 
   RawClient slow(server.port());
+  set_buffer_sizes(slow.fd(), 256 * 1024, 0);
   slow.hello();
   ASSERT_TRUE(slow.read_until(MsgType::HelloAck));
 
@@ -126,4 +130,102 @@ TEST(Backpressure, ClientSendRefusesWhenQueueIsFull) {
   EXPECT_GT(accepted, 8);  // the kernel buffers absorbed something first
   EXPECT_GT(client.stats().send_rejected, 0U);
   client.stop();
+}
+
+TEST(Backpressure, HalfClosedClientStillGetsEveryReply) {
+  // A client may send its requests, shutdown(SHUT_WR) and then read the
+  // replies. EOF on the read side must not make the server drop replies that
+  // are still queued in user space.
+  auto cfg = fast_server_config();
+  cfg.sndbuf = 16 * 1024;  // keep most replies in the server's own queue
+  TcpServer server(cfg);
+  server.start();
+
+  RawClient c(server.port());
+  c.hello();
+  ASSERT_TRUE(c.read_until(MsgType::HelloAck));
+  constexpr int kRequests = 150;  // 600 KiB of replies, below the high watermark
+  const std::vector<std::uint8_t> payload(4 * 1024, 0x5A);
+  for (int i = 0; i < kRequests; ++i) c.send_frame(MsgType::EchoRequest, payload);
+  ASSERT_EQ(::shutdown(c.fd(), SHUT_WR), 0);
+
+  int got = 0;
+  for (;;) {
+    auto f = c.read_frame(3000);
+    if (!f) break;
+    if (f->type == MsgType::EchoReply) ++got;
+  }
+  EXPECT_EQ(got, kRequests);
+  EXPECT_TRUE(eventually([&] { return server.active_sessions() == 0; }));
+  EXPECT_EQ(server.stats().forced_closes, 0U);
+  server.shutdown();
+  server.join();
+}
+
+TEST(Backpressure, SlowReaderIsNotTimedOutWhileReadingIsPaused) {
+  // While the server is not reading a client (its queue is above the high
+  // watermark) the client's heartbeats stay unread in the kernel. A client
+  // that keeps draining replies is alive and must not hit the idle timeout.
+  auto cfg = fast_server_config();  // idle timeout 600 ms
+  cfg.sndbuf = 8 * 1024;
+  cfg.limits.send_high_watermark = 320 * 1024;
+  cfg.limits.send_low_watermark = 64 * 1024;
+  TcpServer server(cfg);
+  server.start();
+
+  RawClient c(server.port());
+  c.hello();
+  ASSERT_TRUE(c.read_until(MsgType::HelloAck));
+
+  constexpr int kRequests = 80;
+  const std::vector<std::uint8_t> payload(8 * 1024, 0x3C);
+  std::atomic<bool> done{false};
+  std::thread writer([&] {
+    for (int i = 0; i < kRequests; ++i) c.send_frame(MsgType::EchoRequest, payload);
+    ByteWriter w;
+    w.u64(0);
+    const auto hb = w.take();
+    while (!done) {  // heartbeats, like TcpClient sends
+      c.send_frame(MsgType::Heartbeat, hb);
+      std::this_thread::sleep_for(50ms);
+    }
+  });
+  int got = 0;
+  while (got < kRequests) {
+    auto f = c.read_frame(2000);
+    if (!f) break;
+    if (f->type == MsgType::EchoReply) {
+      ++got;
+      // ~200 KiB/s: draining 256 KiB from the high to the low watermark takes
+      // ~1.3 s, longer than the idle timeout.
+      std::this_thread::sleep_for(40ms);
+    }
+  }
+  done = true;
+  writer.join();
+  EXPECT_EQ(got, kRequests);
+  const auto st = server.stats();
+  EXPECT_GE(st.read_pauses, 1U);
+  EXPECT_EQ(st.timeouts, 0U);
+  server.shutdown();
+  server.join();
+}
+
+TEST(Backpressure, ClientRefusesPayloadAboveMaxPayload) {
+  TcpServer server(fast_server_config());
+  server.start();
+  TcpClient client(fast_client_config(server.port()));
+  client.start();
+  ASSERT_TRUE(client.wait_for_state(ClientState::Connected, 3000ms));
+  const std::vector<std::uint8_t> too_big(kDefaultMaxPayload + 1, 0);
+  EXPECT_FALSE(client.send(MsgType::EchoRequest, too_big).has_value());
+  // The connection is unaffected and a maximum-size frame still goes through.
+  const std::vector<std::uint8_t> max_size(kDefaultMaxPayload, 0);
+  EXPECT_TRUE(client.send(MsgType::EchoRequest, max_size).has_value());
+  EXPECT_TRUE(eventually([&] { return server.stats().echoes == 1; }));
+  EXPECT_EQ(client.state(), ClientState::Connected);
+  EXPECT_EQ(server.stats().protocol_errors, 0U);
+  client.stop();
+  server.shutdown();
+  server.join();
 }

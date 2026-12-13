@@ -136,6 +136,11 @@ std::optional<std::uint32_t> TcpClient::enqueue(MsgType type, const std::vector<
       stats_->send_rejected.fetch_add(1, std::memory_order_relaxed);
       return std::nullopt;
     }
+    if (payload.size() > cfg_.limits.max_payload) {
+      // The peer would reject the frame and close the connection; refuse it here.
+      stats_->send_rejected.fetch_add(1, std::memory_order_relaxed);
+      return std::nullopt;
+    }
     const std::size_t total =
         outbox_.size() + socket_queued_.load(std::memory_order_relaxed) + kFrameHeaderSize + payload.size();
     if (total > cfg_.limits.send_hard_limit) {

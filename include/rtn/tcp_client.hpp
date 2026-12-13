@@ -75,7 +75,8 @@ class TcpClient {
   void stop();
 
   /// Thread-safe. Returns the frame's sequence number, or nullopt when not
-  /// connected or when the outbox + socket queue would exceed the hard limit.
+  /// connected, when the payload exceeds limits.max_payload, or when the
+  /// outbox + socket queue would exceed the hard limit.
   std::optional<std::uint32_t> send(MsgType type, const std::vector<std::uint8_t>& payload);
   std::optional<std::uint32_t> send_command(const Command& c) { return send(MsgType::Command, c.encode()); }
 
