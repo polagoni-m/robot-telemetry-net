@@ -46,6 +46,7 @@ NCPU=$(nproc)
 # two do not fight over a core and runs are more repeatable.
 SRV_CPU="0"
 GEN_CPU="1-$((NCPU - 1))"
+if [ "$NCPU" -lt 2 ]; then SRV_CPU="0"; GEN_CPU="0"; fi
 
 {
   echo "date: $(date -Iseconds)"
