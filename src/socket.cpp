@@ -81,9 +81,9 @@ void set_buffer_sizes(int fd, int sndbuf, int rcvbuf) {
     throw_errno("SO_RCVBUF");
 }
 
-void set_linger_abort(int fd) {
+bool set_linger_abort(int fd) noexcept {
   const linger l{1, 0};
-  if (::setsockopt(fd, SOL_SOCKET, SO_LINGER, &l, sizeof l) < 0) throw_errno("SO_LINGER");
+  return ::setsockopt(fd, SOL_SOCKET, SO_LINGER, &l, sizeof l) == 0;
 }
 
 std::uint16_t local_port(int fd) {

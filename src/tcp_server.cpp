@@ -12,10 +12,11 @@
 
 namespace rtn {
 
-#define RTN_SERVER_STATS(X)                                                                     \
-  X(accepted) X(rejected) X(closed) X(protocol_errors) X(sequence_errors) X(handshake_failures) \
-  X(timeouts) X(overload_drops) X(read_pauses) X(forced_closes) X(frames_in) X(frames_out)       \
-  X(bytes_in) X(bytes_out) X(partial_writes) X(commands) X(echoes) X(heartbeats)
+#define RTN_SERVER_STATS(X)                                                                                 \
+  X(accepted)                                                                                               \
+  X(rejected) X(closed) X(protocol_errors) X(sequence_errors) X(handshake_failures) X(timeouts)             \
+      X(overload_drops) X(read_pauses) X(forced_closes) X(frames_in) X(frames_out) X(bytes_in) X(bytes_out) \
+          X(partial_writes) X(commands) X(echoes) X(heartbeats)
 
 struct TcpServer::AtomicStats {
 #define RTN_DECL(name) std::atomic<std::uint64_t> name{0};
@@ -69,10 +70,15 @@ void TcpServer::join() {
 void TcpServer::run() {
   loop_.run();
   // Anything still open after the loop exits is closed hard.
+  for (SessionId id : session_ids()) close_session(id, true);
+}
+
+std::vector<TcpServer::SessionId> TcpServer::session_ids() const {
+  // Snapshot of ids: callers may close (erase) sessions while iterating.
   std::vector<SessionId> ids;
   ids.reserve(sessions_.size());
-  for (auto& kv : sessions_) ids.push_back(kv.first);
-  for (SessionId id : ids) close_session(id, true);
+  for (const auto& kv : sessions_) ids.push_back(kv.first);
+  return ids;
 }
 
 void TcpServer::shutdown() {
@@ -88,9 +94,7 @@ void TcpServer::do_shutdown() {
     loop_.remove(listen_token_);
     listen_fd_.reset();
   }
-  std::vector<SessionId> ids;
-  for (auto& kv : sessions_) ids.push_back(kv.first);
-  for (SessionId id : ids) {
+  for (SessionId id : session_ids()) {
     auto it = sessions_.find(id);
     if (it == sessions_.end()) continue;
     Session& s = *it->second;
@@ -118,14 +122,14 @@ void TcpServer::on_accept() {
   for (;;) {
     sockaddr_in peer{};
     socklen_t len = sizeof peer;
-    const int fd = ::accept4(listen_fd_.get(), reinterpret_cast<sockaddr*>(&peer), &len,
-                             SOCK_NONBLOCK | SOCK_CLOEXEC);
+    const int fd =
+        ::accept4(listen_fd_.get(), reinterpret_cast<sockaddr*>(&peer), &len, SOCK_NONBLOCK | SOCK_CLOEXEC);
     if (fd < 0) {
       if (errno == EINTR || errno == ECONNABORTED) continue;
       if (errno == EAGAIN || errno == EWOULDBLOCK) return;
       // EMFILE/ENFILE: out of descriptors. Leave the connection in the backlog;
       // the next tick or readiness event retries.
-      std::fprintf(stderr, "accept4: %s\n", std::strerror(errno));
+      std::fprintf(stderr, "accept4: %s\n", std::system_category().message(errno).c_str());
       return;
     }
     Fd owned(fd);
@@ -186,8 +190,7 @@ void TcpServer::on_session_event(SessionId id, std::uint32_t events) {
 bool TcpServer::process_frames(Session& s) {
   const SessionId id = s.info.id;
   Frame f;
-  while (!s.read_paused &&
-         (s.state == SessionState::AwaitHello || s.state == SessionState::Active)) {
+  while (!s.read_paused && (s.state == SessionState::AwaitHello || s.state == SessionState::Active)) {
     const DecodeStatus st = s.conn.next_frame(f);
     if (st == DecodeStatus::NeedMore) break;
     if (st == DecodeStatus::Error) {
@@ -299,9 +302,9 @@ bool TcpServer::do_flush(Session& s) {
 
 void TcpServer::update_interest(Session& s) {
   std::uint32_t want = 0;
-  const bool reading = s.state == SessionState::Draining ||
-                       ((s.state == SessionState::AwaitHello || s.state == SessionState::Active) &&
-                        !s.read_paused);
+  const bool reading =
+      s.state == SessionState::Draining ||
+      ((s.state == SessionState::AwaitHello || s.state == SessionState::Active) && !s.read_paused);
   if (reading) want |= EPOLLIN | EPOLLRDHUP;
   if (s.conn.wants_write()) want |= EPOLLOUT;
   if (want != s.interest) {
@@ -330,10 +333,7 @@ void TcpServer::close_session(SessionId id, bool forced) {
   if (forced && s.conn.open()) {
     // Abortive close: a dropped peer gets an RST now, instead of the kernel
     // trying (possibly for minutes) to deliver whatever is still queued to it.
-    try {
-      set_linger_abort(s.conn.fd());
-    } catch (const std::exception&) {
-    }
+    set_linger_abort(s.conn.fd());
   }
   s.conn.close();
   if (forced) stats_->forced_closes.fetch_add(1, std::memory_order_relaxed);
@@ -351,10 +351,7 @@ void TcpServer::on_tick() {
   const std::uint64_t now = mono_ns();
   const std::uint64_t idle = to_ns(cfg_.idle_timeout);
   const std::uint64_t hb = to_ns(cfg_.heartbeat_interval);
-  std::vector<SessionId> ids;
-  ids.reserve(sessions_.size());
-  for (auto& kv : sessions_) ids.push_back(kv.first);
-  for (SessionId id : ids) {
+  for (SessionId id : session_ids()) {
     auto it = sessions_.find(id);
     if (it == sessions_.end()) continue;
     Session& s = *it->second;
@@ -377,23 +374,18 @@ void TcpServer::on_tick() {
     update_interest(s);
   }
   if (shutting_down_ && now >= shutdown_deadline_ns_) {
-    std::vector<SessionId> rest;
-    for (auto& kv : sessions_) rest.push_back(kv.first);
-    for (SessionId id : rest) close_session(id, true);
+    for (SessionId id : session_ids()) close_session(id, true);
     loop_.stop();
   }
 }
 
 std::size_t TcpServer::broadcast(MsgType type, const std::vector<std::uint8_t>& payload) {
   std::size_t n = 0;
-  std::vector<SessionId> ids;
-  for (auto& kv : sessions_) {
-    if (kv.second->state == SessionState::Active) ids.push_back(kv.first);
-  }
-  for (SessionId id : ids) {
+  for (SessionId id : session_ids()) {
     auto it = sessions_.find(id);
     if (it == sessions_.end()) continue;
     Session& s = *it->second;
+    if (s.state != SessionState::Active) continue;
     if (!queue_frame(s, type, payload)) continue;
     ++n;
     if (!do_flush(s)) continue;

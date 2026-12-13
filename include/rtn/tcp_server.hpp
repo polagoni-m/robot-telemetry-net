@@ -106,7 +106,7 @@ class TcpServer {
   void on_session_event(SessionId id, std::uint32_t events);
   bool process_frames(Session& s);  // false if the session was closed
   bool handle_frame(Session& s, const Frame& f);
-  bool do_flush(Session& s);        // false if the session was closed
+  bool do_flush(Session& s);  // false if the session was closed
   void begin_close(Session& s);
   void send_error_and_close(Session& s, ErrorCode code, const std::string& text);
   bool queue_frame(Session& s, MsgType type, const std::vector<std::uint8_t>& payload);
@@ -115,6 +115,7 @@ class TcpServer {
   void account(Session& s);
   void on_tick();
   void do_shutdown();
+  std::vector<SessionId> session_ids() const;
 
   ServerConfig cfg_;
   EventLoop loop_;

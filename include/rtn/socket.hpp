@@ -47,7 +47,8 @@ void set_buffer_sizes(int fd, int sndbuf, int rcvbuf);  // <= 0 leaves a size un
 std::uint16_t local_port(int fd);
 /// SO_LINGER {on, 0}: the next close() sends RST and discards unsent data.
 /// Used when dropping a peer we no longer want to spend resources on.
-void set_linger_abort(int fd);
+/// Best effort: returns false (without throwing) if the option cannot be set.
+bool set_linger_abort(int fd) noexcept;
 
 /// Non-blocking listening TCP socket bound to host:port (port 0 = ephemeral).
 Fd tcp_listen(const std::string& host, std::uint16_t port, int backlog = 512);
