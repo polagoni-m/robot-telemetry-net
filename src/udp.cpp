@@ -101,8 +101,8 @@ ReceiverStats TelemetryReceiver::stats() const {
 
 // ---------------------------------------------------------------- discovery
 
-DiscoveryAnnouncer::DiscoveryAnnouncer(DiscoveryConfig cfg) : cfg_(std::move(cfg)) {
-  fd_ = udp_bind("0.0.0.0", 0);
+DiscoveryAnnouncer::DiscoveryAnnouncer(DiscoveryConfig cfg)
+    : cfg_(std::move(cfg)), fd_(udp_bind("0.0.0.0", 0)) {
   const unsigned char ttl = static_cast<unsigned char>(cfg_.ttl);
   if (::setsockopt(fd_.get(), IPPROTO_IP, IP_MULTICAST_TTL, &ttl, sizeof ttl) < 0)
     throw_errno("IP_MULTICAST_TTL");

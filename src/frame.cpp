@@ -103,9 +103,8 @@ void FrameDecoder::feed(const std::uint8_t* data, std::size_t n) {
 }
 
 DecodeStatus FrameDecoder::fail(DecodeError e) {
+  // The error is sticky; the buffered bytes are dropped by reset().
   error_ = e;
-  buf_.clear();
-  rd_ = 0;
   return DecodeStatus::Error;
 }
 
@@ -117,20 +116,26 @@ DecodeStatus FrameDecoder::next(Frame& out) {
     if (avail >= 2 && get_u16(buf_.data() + rd_) != kFrameMagic) return fail(DecodeError::BadMagic);
     return DecodeStatus::NeedMore;
   }
-  const std::uint8_t* h = buf_.data() + rd_;
-  if (get_u16(h) != kFrameMagic) return fail(DecodeError::BadMagic);
-  if (get_u8(h + 2) != kProtocolVersion) return fail(DecodeError::BadVersion);
-  if (!is_known_type(get_u8(h + 3))) return fail(DecodeError::UnknownType);
-  if (get_u16(h + 6) != 0) return fail(DecodeError::BadReserved);
-  const std::uint32_t len = get_u32(h + 12);
+  const std::uint8_t* hdr = buf_.data() + rd_;
+  const std::uint16_t magic = get_u16(hdr);
+  const std::uint8_t version = get_u8(hdr + 2);
+  const std::uint8_t type = get_u8(hdr + 3);
+  const std::uint16_t reserved = get_u16(hdr + 6);
+  const std::uint32_t len = get_u32(hdr + 12);
+  if (magic != kFrameMagic) return fail(DecodeError::BadMagic);
+  if (version != kProtocolVersion) return fail(DecodeError::BadVersion);
+  if (!is_known_type(type)) return fail(DecodeError::UnknownType);
+  if (reserved != 0) return fail(DecodeError::BadReserved);
   if (len > max_payload_) return fail(DecodeError::PayloadTooLarge);
   if (avail < kFrameHeaderSize + len) return DecodeStatus::NeedMore;
+
+  const std::uint8_t* h = hdr;
 
   std::uint32_t crc = crc32_update(0, h, 16);
   crc = crc32_update(crc, h + kFrameHeaderSize, len);
   if (crc != get_u32(h + 16)) return fail(DecodeError::BadCrc);
 
-  out.type = static_cast<MsgType>(get_u8(h + 3));
+  out.type = static_cast<MsgType>(type);
   out.flags = get_u16(h + 4);
   out.seq = get_u32(h + 8);
   out.payload.assign(h + kFrameHeaderSize, h + kFrameHeaderSize + len);

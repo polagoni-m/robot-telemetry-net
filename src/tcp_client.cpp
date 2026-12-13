@@ -8,10 +8,12 @@
 
 namespace rtn {
 
-#define RTN_CLIENT_STATS(X)                                                                      \
-  X(connect_attempts)                                                                            \
-  X(connects) X(connect_failures) X(disconnects) X(timeouts) X(protocol_errors) X(byes_received) \
-      X(errors_received) X(frames_in) X(frames_out) X(send_rejected)
+// clang-format off
+#define RTN_CLIENT_STATS(X) \
+  X(connect_attempts) X(connects) X(connect_failures) X(disconnects) X(timeouts) \
+  X(protocol_errors) X(byes_received) X(errors_received) X(frames_in) X(frames_out) \
+  X(send_rejected)
+// clang-format on
 
 struct TcpClient::AtomicStats {
 #define RTN_DECL(name) std::atomic<std::uint64_t> name{0};

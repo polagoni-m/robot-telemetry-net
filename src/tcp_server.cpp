@@ -12,11 +12,13 @@
 
 namespace rtn {
 
-#define RTN_SERVER_STATS(X)                                                                                 \
-  X(accepted)                                                                                               \
-  X(rejected) X(closed) X(protocol_errors) X(sequence_errors) X(handshake_failures) X(timeouts)             \
-      X(overload_drops) X(read_pauses) X(forced_closes) X(frames_in) X(frames_out) X(bytes_in) X(bytes_out) \
-          X(partial_writes) X(commands) X(echoes) X(heartbeats)
+// clang-format off
+#define RTN_SERVER_STATS(X) \
+  X(accepted) X(rejected) X(closed) X(protocol_errors) X(sequence_errors) \
+  X(handshake_failures) X(timeouts) X(overload_drops) X(read_pauses) X(forced_closes) \
+  X(frames_in) X(frames_out) X(bytes_in) X(bytes_out) X(partial_writes) X(commands) \
+  X(echoes) X(heartbeats)
+// clang-format on
 
 struct TcpServer::AtomicStats {
 #define RTN_DECL(name) std::atomic<std::uint64_t> name{0};
