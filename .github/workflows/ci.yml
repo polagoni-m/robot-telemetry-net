@@ -4,6 +4,10 @@ on:
   push:
   pull_request:
 
+defaults:
+  run:
+    shell: bash  # -eo pipefail: a failing command before "| tee" fails the step
+
 jobs:
   build-test:
     name: build + tests (${{ matrix.cxx }})
