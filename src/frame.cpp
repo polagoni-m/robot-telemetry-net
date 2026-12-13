@@ -13,29 +13,46 @@ bool is_known_type(std::uint8_t t) {
 
 const char* to_string(MsgType t) {
   switch (t) {
-    case MsgType::Hello: return "HELLO";
-    case MsgType::HelloAck: return "HELLO_ACK";
-    case MsgType::Heartbeat: return "HEARTBEAT";
-    case MsgType::HeartbeatAck: return "HEARTBEAT_ACK";
-    case MsgType::Command: return "COMMAND";
-    case MsgType::CommandAck: return "COMMAND_ACK";
-    case MsgType::EchoRequest: return "ECHO_REQUEST";
-    case MsgType::EchoReply: return "ECHO_REPLY";
-    case MsgType::Error: return "ERROR";
-    case MsgType::Bye: return "BYE";
+    case MsgType::Hello:
+      return "HELLO";
+    case MsgType::HelloAck:
+      return "HELLO_ACK";
+    case MsgType::Heartbeat:
+      return "HEARTBEAT";
+    case MsgType::HeartbeatAck:
+      return "HEARTBEAT_ACK";
+    case MsgType::Command:
+      return "COMMAND";
+    case MsgType::CommandAck:
+      return "COMMAND_ACK";
+    case MsgType::EchoRequest:
+      return "ECHO_REQUEST";
+    case MsgType::EchoReply:
+      return "ECHO_REPLY";
+    case MsgType::Error:
+      return "ERROR";
+    case MsgType::Bye:
+      return "BYE";
   }
   return "UNKNOWN";
 }
 
 const char* to_string(DecodeError e) {
   switch (e) {
-    case DecodeError::None: return "none";
-    case DecodeError::BadMagic: return "bad magic";
-    case DecodeError::BadVersion: return "unsupported version";
-    case DecodeError::BadReserved: return "reserved field not zero";
-    case DecodeError::UnknownType: return "unknown message type";
-    case DecodeError::PayloadTooLarge: return "payload too large";
-    case DecodeError::BadCrc: return "crc mismatch";
+    case DecodeError::None:
+      return "none";
+    case DecodeError::BadMagic:
+      return "bad magic";
+    case DecodeError::BadVersion:
+      return "unsupported version";
+    case DecodeError::BadReserved:
+      return "reserved field not zero";
+    case DecodeError::UnknownType:
+      return "unknown message type";
+    case DecodeError::PayloadTooLarge:
+      return "payload too large";
+    case DecodeError::BadCrc:
+      return "crc mismatch";
   }
   return "?";
 }
@@ -59,8 +76,7 @@ void encode_frame_into(std::vector<std::uint8_t>& out, MsgType type, std::uint32
 }
 
 std::vector<std::uint8_t> encode_frame(MsgType type, std::uint32_t seq,
-                                       const std::vector<std::uint8_t>& payload,
-                                       std::uint16_t flags) {
+                                       const std::vector<std::uint8_t>& payload, std::uint16_t flags) {
   std::vector<std::uint8_t> out;
   out.reserve(kFrameHeaderSize + payload.size());
   encode_frame_into(out, type, seq, payload.data(), payload.size(), flags);

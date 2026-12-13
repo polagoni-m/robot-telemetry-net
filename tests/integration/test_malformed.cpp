@@ -70,7 +70,7 @@ TEST(Malformed, OversizeLengthIsRejectedWithoutWaitingForPayload) {
   ASSERT_TRUE(c.read_until(MsgType::HelloAck));
   auto hdr = encode_frame(MsgType::EchoRequest, 1, {});
   put_u32(&hdr[12], 512U * 1024U * 1024U);  // claims 512 MiB
-  c.send_bytes(hdr);                          // header only
+  c.send_bytes(hdr);                        // header only
   auto err = c.read_until(MsgType::Error, 1000);
   ASSERT_TRUE(err);
   ErrorMsg e;

@@ -160,13 +160,12 @@ int main(int argc, char** argv) try {
     loop.add_timer(milliseconds(stats_ms), [&] {
       const auto st = rx.stats();
       std::lock_guard<std::mutex> lk(mu);
-      std::fprintf(stderr,
-                   "[client] udp rx=%llu lost=%llu reord=%llu dup=%llu | cmds sent=%llu acked=%llu | %s\n",
-                   static_cast<unsigned long long>(st.seq.received),
-                   static_cast<unsigned long long>(st.seq.lost),
-                   static_cast<unsigned long long>(st.seq.reordered),
-                   static_cast<unsigned long long>(st.seq.duplicates), static_cast<unsigned long long>(sent),
-                   static_cast<unsigned long long>(acks), to_string(client.state()));
+      std::fprintf(
+          stderr, "[client] udp rx=%llu lost=%llu reord=%llu dup=%llu | cmds sent=%llu acked=%llu | %s\n",
+          static_cast<unsigned long long>(st.seq.received), static_cast<unsigned long long>(st.seq.lost),
+          static_cast<unsigned long long>(st.seq.reordered),
+          static_cast<unsigned long long>(st.seq.duplicates), static_cast<unsigned long long>(sent),
+          static_cast<unsigned long long>(acks), to_string(client.state()));
     });
   }
   if (run_seconds > 0) {
@@ -186,14 +185,13 @@ int main(int argc, char** argv) try {
     std::lock_guard<std::mutex> lk(mu);
     rtt = cmd_rtt.summary();
   }
-  std::string out = "{\"udp\":" + seq_json(st.seq) + ",\"udp_bad_packets\":" + std::to_string(st.bad_packets) +
-                    ",\"udp_one_way\":" + to_json(st.one_way) + ",\"commands\":{\"sent\":" +
-                    std::to_string(sent) + ",\"acked\":" + std::to_string(acks) +
-                    ",\"refused\":" + std::to_string(refused) + ",\"rtt\":" + to_json(rtt) +
-                    "},\"tcp\":{\"connects\":" + std::to_string(cs.connects) +
-                    ",\"disconnects\":" + std::to_string(cs.disconnects) +
-                    ",\"timeouts\":" + std::to_string(cs.timeouts) +
-                    ",\"connect_failures\":" + std::to_string(cs.connect_failures) + "}}";
+  std::string out =
+      "{\"udp\":" + seq_json(st.seq) + ",\"udp_bad_packets\":" + std::to_string(st.bad_packets) +
+      ",\"udp_one_way\":" + to_json(st.one_way) + ",\"commands\":{\"sent\":" + std::to_string(sent) +
+      ",\"acked\":" + std::to_string(acks) + ",\"refused\":" + std::to_string(refused) +
+      ",\"rtt\":" + to_json(rtt) + "},\"tcp\":{\"connects\":" + std::to_string(cs.connects) +
+      ",\"disconnects\":" + std::to_string(cs.disconnects) + ",\"timeouts\":" + std::to_string(cs.timeouts) +
+      ",\"connect_failures\":" + std::to_string(cs.connect_failures) + "}}";
   std::printf("%s\n", out.c_str());
   if (!json.empty()) std::ofstream(json) << out << "\n";
   return 0;

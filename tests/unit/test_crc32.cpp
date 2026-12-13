@@ -11,7 +11,9 @@ TEST(Crc32, StandardCheckValue) {
   EXPECT_EQ(rtn::crc32(s, std::strlen(s)), 0xCBF43926U);
 }
 
-TEST(Crc32, EmptyInputIsZero) { EXPECT_EQ(rtn::crc32("", 0), 0U); }
+TEST(Crc32, EmptyInputIsZero) {
+  EXPECT_EQ(rtn::crc32("", 0), 0U);
+}
 
 TEST(Crc32, KnownVectors) {
   const std::string fox = "The quick brown fox jumps over the lazy dog";

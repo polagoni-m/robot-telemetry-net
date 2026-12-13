@@ -56,12 +56,10 @@ struct Frame {
 
 /// Append one encoded frame to `out`.
 void encode_frame_into(std::vector<std::uint8_t>& out, MsgType type, std::uint32_t seq,
-                       const std::uint8_t* payload, std::size_t payload_len,
-                       std::uint16_t flags = 0);
+                       const std::uint8_t* payload, std::size_t payload_len, std::uint16_t flags = 0);
 
 std::vector<std::uint8_t> encode_frame(MsgType type, std::uint32_t seq,
-                                       const std::vector<std::uint8_t>& payload,
-                                       std::uint16_t flags = 0);
+                                       const std::vector<std::uint8_t>& payload, std::uint16_t flags = 0);
 
 enum class DecodeStatus { NeedMore, Frame, Error };
 

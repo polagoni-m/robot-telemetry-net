@@ -72,8 +72,8 @@ TEST(SeqTracker, WrapAroundIsNotLossOrReorder) {
 TEST(SeqTracker, ReorderAndDuplicateAcrossWrap) {
   SeqTracker t;
   t.on_packet(0xFFFFFFFEU);
-  EXPECT_EQ(t.on_packet(1), V::Gap);          // skipped 0xFFFFFFFF and 0
-  EXPECT_EQ(t.on_packet(0), V::Reordered);    // late, from before the wrap point
+  EXPECT_EQ(t.on_packet(1), V::Gap);        // skipped 0xFFFFFFFF and 0
+  EXPECT_EQ(t.on_packet(0), V::Reordered);  // late, from before the wrap point
   EXPECT_EQ(t.on_packet(0xFFFFFFFFU), V::Reordered);
   EXPECT_EQ(t.on_packet(0xFFFFFFFEU), V::Duplicate);
   const auto st = t.stats();
@@ -104,7 +104,7 @@ TEST(SeqTracker, WindowSlidesCleanly) {
   // After the window slides, a position reused in the ring must not look "seen".
   SeqTracker t(64);
   for (std::uint32_t s = 0; s < 64; ++s) t.on_packet(s);
-  t.on_packet(100);  // skip 64..99
+  t.on_packet(100);                          // skip 64..99
   EXPECT_EQ(t.on_packet(70), V::Reordered);  // ring slot of 6, must read as unseen
   EXPECT_EQ(t.on_packet(70), V::Duplicate);
 }
@@ -132,7 +132,8 @@ TEST(SeqTracker, RandomShuffleMatchesGroundTruth) {
       }
     }
     for (std::size_t i = 1; i + 1 < wire.size(); ++i) {
-      if (rng() % 100 < 10) std::swap(wire[i], wire[i + 1 + rng() % std::min<std::size_t>(5, wire.size() - i - 1)]);
+      if (rng() % 100 < 10)
+        std::swap(wire[i], wire[i + 1 + rng() % std::min<std::size_t>(5, wire.size() - i - 1)]);
     }
     // Keep the first sequence number first so the tracker's origin is exact.
     auto it = std::find(wire.begin(), wire.end(), start);

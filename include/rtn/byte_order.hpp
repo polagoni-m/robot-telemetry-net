@@ -15,7 +15,9 @@
 
 namespace rtn {
 
-inline void put_u8(std::uint8_t* p, std::uint8_t v) { p[0] = v; }
+inline void put_u8(std::uint8_t* p, std::uint8_t v) {
+  p[0] = v;
+}
 
 inline void put_u16(std::uint8_t* p, std::uint16_t v) {
   p[0] = static_cast<std::uint8_t>(v >> 8);
@@ -41,7 +43,9 @@ inline void put_f32(std::uint8_t* p, float f) {
   put_u32(p, bits);
 }
 
-inline std::uint8_t get_u8(const std::uint8_t* p) { return p[0]; }
+inline std::uint8_t get_u8(const std::uint8_t* p) {
+  return p[0];
+}
 
 inline std::uint16_t get_u16(const std::uint8_t* p) {
   return static_cast<std::uint16_t>((static_cast<unsigned>(p[0]) << 8) | static_cast<unsigned>(p[1]));
@@ -67,10 +71,18 @@ inline float get_f32(const std::uint8_t* p) {
 class ByteWriter {
  public:
   void u8(std::uint8_t v) { buf_.push_back(v); }
-  void u16(std::uint16_t v) { grow(2, [&](std::uint8_t* p) { put_u16(p, v); }); }
-  void u32(std::uint32_t v) { grow(4, [&](std::uint8_t* p) { put_u32(p, v); }); }
-  void u64(std::uint64_t v) { grow(8, [&](std::uint8_t* p) { put_u64(p, v); }); }
-  void f32(float v) { grow(4, [&](std::uint8_t* p) { put_f32(p, v); }); }
+  void u16(std::uint16_t v) {
+    grow(2, [&](std::uint8_t* p) { put_u16(p, v); });
+  }
+  void u32(std::uint32_t v) {
+    grow(4, [&](std::uint8_t* p) { put_u32(p, v); });
+  }
+  void u64(std::uint64_t v) {
+    grow(8, [&](std::uint8_t* p) { put_u64(p, v); });
+  }
+  void f32(float v) {
+    grow(4, [&](std::uint8_t* p) { put_f32(p, v); });
+  }
   void bytes(const void* data, std::size_t n) {
     const auto* b = static_cast<const std::uint8_t*>(data);
     buf_.insert(buf_.end(), b, b + n);
@@ -98,11 +110,21 @@ class ByteWriter {
 class ByteReader {
  public:
   ByteReader(const std::uint8_t* data, std::size_t size) : p_(data), n_(size) {}
-  bool u8(std::uint8_t& v) { return take(1, [&](const std::uint8_t* p) { v = get_u8(p); }); }
-  bool u16(std::uint16_t& v) { return take(2, [&](const std::uint8_t* p) { v = get_u16(p); }); }
-  bool u32(std::uint32_t& v) { return take(4, [&](const std::uint8_t* p) { v = get_u32(p); }); }
-  bool u64(std::uint64_t& v) { return take(8, [&](const std::uint8_t* p) { v = get_u64(p); }); }
-  bool f32(float& v) { return take(4, [&](const std::uint8_t* p) { v = get_f32(p); }); }
+  bool u8(std::uint8_t& v) {
+    return take(1, [&](const std::uint8_t* p) { v = get_u8(p); });
+  }
+  bool u16(std::uint16_t& v) {
+    return take(2, [&](const std::uint8_t* p) { v = get_u16(p); });
+  }
+  bool u32(std::uint32_t& v) {
+    return take(4, [&](const std::uint8_t* p) { v = get_u32(p); });
+  }
+  bool u64(std::uint64_t& v) {
+    return take(8, [&](const std::uint8_t* p) { v = get_u64(p); });
+  }
+  bool f32(float& v) {
+    return take(4, [&](const std::uint8_t* p) { v = get_f32(p); });
+  }
   bool str(std::string& s) {
     std::uint16_t n = 0;
     if (!u16(n)) return false;

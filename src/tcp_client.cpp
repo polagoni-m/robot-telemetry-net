@@ -8,10 +8,10 @@
 
 namespace rtn {
 
-#define RTN_CLIENT_STATS(X)                                                                  \
-  X(connect_attempts) X(connects) X(connect_failures) X(disconnects) X(timeouts)             \
-  X(protocol_errors) X(byes_received) X(errors_received) X(frames_in) X(frames_out)          \
-  X(send_rejected)
+#define RTN_CLIENT_STATS(X)                                                                      \
+  X(connect_attempts)                                                                            \
+  X(connects) X(connect_failures) X(disconnects) X(timeouts) X(protocol_errors) X(byes_received) \
+      X(errors_received) X(frames_in) X(frames_out) X(send_rejected)
 
 struct TcpClient::AtomicStats {
 #define RTN_DECL(name) std::atomic<std::uint64_t> name{0};
@@ -28,13 +28,20 @@ std::uint64_t to_ns(std::chrono::milliseconds ms) {
 
 const char* to_string(ClientState s) {
   switch (s) {
-    case ClientState::Idle: return "idle";
-    case ClientState::Connecting: return "connecting";
-    case ClientState::Handshaking: return "handshaking";
-    case ClientState::Connected: return "connected";
-    case ClientState::Backoff: return "backoff";
-    case ClientState::Closing: return "closing";
-    case ClientState::Stopped: return "stopped";
+    case ClientState::Idle:
+      return "idle";
+    case ClientState::Connecting:
+      return "connecting";
+    case ClientState::Handshaking:
+      return "handshaking";
+    case ClientState::Connected:
+      return "connected";
+    case ClientState::Backoff:
+      return "backoff";
+    case ClientState::Closing:
+      return "closing";
+    case ClientState::Stopped:
+      return "stopped";
   }
   return "?";
 }
@@ -44,7 +51,9 @@ TcpClient::TcpClient(ClientConfig cfg)
   loop_.add_timer(cfg_.tick, [this] { on_tick(); });
 }
 
-TcpClient::~TcpClient() { stop(); }
+TcpClient::~TcpClient() {
+  stop();
+}
 
 void TcpClient::start() {
   if (thread_.joinable()) return;
@@ -125,8 +134,8 @@ std::optional<std::uint32_t> TcpClient::enqueue(MsgType type, const std::vector<
       stats_->send_rejected.fetch_add(1, std::memory_order_relaxed);
       return std::nullopt;
     }
-    const std::size_t total = outbox_.size() + socket_queued_.load(std::memory_order_relaxed) +
-                              kFrameHeaderSize + payload.size();
+    const std::size_t total =
+        outbox_.size() + socket_queued_.load(std::memory_order_relaxed) + kFrameHeaderSize + payload.size();
     if (total > cfg_.limits.send_hard_limit) {
       stats_->send_rejected.fetch_add(1, std::memory_order_relaxed);
       return std::nullopt;
@@ -140,7 +149,11 @@ std::optional<std::uint32_t> TcpClient::enqueue(MsgType type, const std::vector<
     }
   }
   stats_->frames_out.fetch_add(1, std::memory_order_relaxed);
-  if (post) loop_.post([this] { pump_outbox(); flush_and_update(); });
+  if (post)
+    loop_.post([this] {
+      pump_outbox();
+      flush_and_update();
+    });
   return seq;
 }
 

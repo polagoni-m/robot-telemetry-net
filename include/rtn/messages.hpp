@@ -44,8 +44,8 @@ struct HelloAck {
   }
   bool decode(const std::vector<std::uint8_t>& b) {
     ByteReader r(b.data(), b.size());
-    return r.u32(server_id) && r.u32(heartbeat_interval_ms) && r.u32(idle_timeout_ms) &&
-           r.str(name) && r.remaining() == 0;
+    return r.u32(server_id) && r.u32(heartbeat_interval_ms) && r.u32(idle_timeout_ms) && r.str(name) &&
+           r.remaining() == 0;
   }
 };
 

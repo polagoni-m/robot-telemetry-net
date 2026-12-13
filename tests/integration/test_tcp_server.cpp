@@ -84,8 +84,7 @@ TEST(TcpServer, ManyClientsConcurrently) {
   for (int k = 0; k < kEchoesEach; ++k) {
     for (auto& c : clients) ASSERT_TRUE(c->send(MsgType::EchoRequest, std::vector<std::uint8_t>(64, 7)));
   }
-  EXPECT_TRUE(eventually([&] { return replies.load() == kClients * kEchoesEach; }, 10000))
-      << replies.load();
+  EXPECT_TRUE(eventually([&] { return replies.load() == kClients * kEchoesEach; }, 10000)) << replies.load();
   for (auto& c : clients) c->stop();
   EXPECT_TRUE(eventually([&] { return server.active_sessions() == 0; }));
   const auto st = server.stats();

@@ -1,0 +1,19 @@
+# Focused on bug-finding checks; style is enforced by clang-format.
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-macro-parentheses,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-narrowing-conversions,
+  performance-*,
+  -performance-enum-size,
+  concurrency-mt-unsafe,
+  modernize-use-nullptr,
+  modernize-use-override,
+  readability-container-size-empty,
+  readability-redundant-string-init,
+  misc-unused-using-decls,
+  misc-redundant-expression
+WarningsAsErrors: '*'
+HeaderFilterRegex: '.*/(include|src|tools)/.*'

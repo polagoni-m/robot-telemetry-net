@@ -77,9 +77,7 @@ class TcpClient {
   /// Thread-safe. Returns the frame's sequence number, or nullopt when not
   /// connected or when the outbox + socket queue would exceed the hard limit.
   std::optional<std::uint32_t> send(MsgType type, const std::vector<std::uint8_t>& payload);
-  std::optional<std::uint32_t> send_command(const Command& c) {
-    return send(MsgType::Command, c.encode());
-  }
+  std::optional<std::uint32_t> send_command(const Command& c) { return send(MsgType::Command, c.encode()); }
 
   ClientState state() const { return state_.load(std::memory_order_acquire); }
   bool wait_for_state(ClientState s, std::chrono::milliseconds timeout) const;
@@ -97,8 +95,7 @@ class TcpClient {
   void pump_outbox();
   void flush_and_update();
   void set_state(ClientState s);
-  std::optional<std::uint32_t> enqueue(MsgType type, const std::vector<std::uint8_t>& payload,
-                                       bool internal);
+  std::optional<std::uint32_t> enqueue(MsgType type, const std::vector<std::uint8_t>& payload, bool internal);
 
   ClientConfig cfg_;
   EventLoop loop_;

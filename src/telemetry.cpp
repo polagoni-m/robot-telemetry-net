@@ -21,7 +21,9 @@ void put_common(std::uint8_t* p, PacketKind kind, std::uint32_t source, std::uin
   put_u32(p + 12, 0);
 }
 
-void seal(Packet& p) { put_u32(p.data() + kCrcOffset, crc32(p.data(), kCrcOffset)); }
+void seal(Packet& p) {
+  put_u32(p.data() + kCrcOffset, crc32(p.data(), kCrcOffset));
+}
 
 }  // namespace
 
@@ -70,8 +72,7 @@ PacketError validate_packet(const std::uint8_t* data, std::size_t n, PacketKind*
   return PacketError::None;
 }
 
-std::optional<TelemetrySample> decode_telemetry(const std::uint8_t* b, std::size_t n,
-                                                PacketError* err) {
+std::optional<TelemetrySample> decode_telemetry(const std::uint8_t* b, std::size_t n, PacketError* err) {
   PacketKind kind{};
   PacketError e = validate_packet(b, n, &kind);
   if (e == PacketError::None && kind != PacketKind::Telemetry) e = PacketError::Kind;

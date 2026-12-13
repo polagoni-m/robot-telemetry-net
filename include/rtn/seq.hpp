@@ -21,7 +21,9 @@ inline std::int64_t seq_diff(std::uint32_t a, std::uint32_t b) {
 }
 
 /// True when a comes strictly before b (wrap-aware).
-inline bool seq_less(std::uint32_t a, std::uint32_t b) { return seq_diff(a, b) < 0; }
+inline bool seq_less(std::uint32_t a, std::uint32_t b) {
+  return seq_diff(a, b) < 0;
+}
 
 struct SeqStats {
   std::uint64_t received = 0;    // every packet handed to on_packet

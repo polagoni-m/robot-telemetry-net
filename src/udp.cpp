@@ -32,7 +32,9 @@ void TelemetryPublisher::add_subscriber(std::uint64_t key, const sockaddr_in& de
   subs_[key] = dest;
 }
 
-void TelemetryPublisher::remove_subscriber(std::uint64_t key) { subs_.erase(key); }
+void TelemetryPublisher::remove_subscriber(std::uint64_t key) {
+  subs_.erase(key);
+}
 
 void TelemetryPublisher::publish(TelemetrySample sample) {
   sample.seq = seq_++;
@@ -119,8 +121,8 @@ DiscoveryAnnouncer::DiscoveryAnnouncer(DiscoveryConfig cfg) : cfg_(std::move(cfg
 
 bool DiscoveryAnnouncer::announce(const Announce& a) {
   const Packet p = encode_announce(a);
-  const ssize_t n = ::sendto(fd_.get(), p.data(), p.size(), 0, reinterpret_cast<const sockaddr*>(&dest_),
-                             sizeof dest_);
+  const ssize_t n =
+      ::sendto(fd_.get(), p.data(), p.size(), 0, reinterpret_cast<const sockaddr*>(&dest_), sizeof dest_);
   if (n != static_cast<ssize_t>(p.size())) return false;
   ++sent_;
   return true;

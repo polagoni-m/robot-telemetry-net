@@ -6,8 +6,8 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-#include <chrono>
 #include <atomic>
+#include <chrono>
 #include <functional>
 #include <optional>
 #include <thread>
@@ -65,7 +65,8 @@ class RawClient {
 
   /// Wait for the next frame. nullopt on timeout, EOF or decode error.
   std::optional<Frame> read_frame(int timeout_ms = 2000) {
-    const std::uint64_t deadline = mono_ns() + static_cast<std::uint64_t>(timeout_ms) * std::uint64_t{1000000};
+    const std::uint64_t deadline =
+        mono_ns() + static_cast<std::uint64_t>(timeout_ms) * std::uint64_t{1000000};
     Frame f;
     for (;;) {
       const DecodeStatus st = dec_.next(f);
@@ -92,7 +93,8 @@ class RawClient {
 
   /// Read frames until one of type t arrives (skipping heartbeats etc.).
   std::optional<Frame> read_until(MsgType t, int timeout_ms = 2000) {
-    const std::uint64_t deadline = mono_ns() + static_cast<std::uint64_t>(timeout_ms) * std::uint64_t{1000000};
+    const std::uint64_t deadline =
+        mono_ns() + static_cast<std::uint64_t>(timeout_ms) * std::uint64_t{1000000};
     while (mono_ns() < deadline) {
       auto f = read_frame(static_cast<int>((deadline - mono_ns()) / 1'000'000ULL) + 1);
       if (!f) return std::nullopt;
@@ -103,7 +105,8 @@ class RawClient {
 
   /// True if the server closes the connection within timeout_ms.
   bool wait_closed(int timeout_ms = 3000) {
-    const std::uint64_t deadline = mono_ns() + static_cast<std::uint64_t>(timeout_ms) * std::uint64_t{1000000};
+    const std::uint64_t deadline =
+        mono_ns() + static_cast<std::uint64_t>(timeout_ms) * std::uint64_t{1000000};
     while (!eof_ && mono_ns() < deadline) {
       read_frame(50);
     }

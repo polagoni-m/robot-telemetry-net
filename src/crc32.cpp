@@ -26,6 +26,8 @@ std::uint32_t crc32_update(std::uint32_t crc, const void* data, std::size_t len)
   return ~crc;
 }
 
-std::uint32_t crc32(const void* data, std::size_t len) { return crc32_update(0, data, len); }
+std::uint32_t crc32(const void* data, std::size_t len) {
+  return crc32_update(0, data, len);
+}
 
 }  // namespace rtn

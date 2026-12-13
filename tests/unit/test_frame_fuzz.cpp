@@ -31,8 +31,8 @@ Built build_stream(std::mt19937& rng, int frames, std::size_t max_payload) {
   for (int i = 0; i < frames; ++i) {
     std::vector<std::uint8_t> p(len(rng));
     for (auto& x : p) x = static_cast<std::uint8_t>(byte(rng));
-    encode_frame_into(b.stream, static_cast<MsgType>(type(rng)), static_cast<std::uint32_t>(i),
-                      p.data(), p.size());
+    encode_frame_into(b.stream, static_cast<MsgType>(type(rng)), static_cast<std::uint32_t>(i), p.data(),
+                      p.size());
     b.payloads.push_back(std::move(p));
   }
   return b;

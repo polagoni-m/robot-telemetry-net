@@ -66,7 +66,6 @@ PacketError validate_packet(const std::uint8_t* data, std::size_t n, PacketKind*
 
 std::optional<TelemetrySample> decode_telemetry(const std::uint8_t* data, std::size_t n,
                                                 PacketError* err = nullptr);
-std::optional<Announce> decode_announce(const std::uint8_t* data, std::size_t n,
-                                        PacketError* err = nullptr);
+std::optional<Announce> decode_announce(const std::uint8_t* data, std::size_t n, PacketError* err = nullptr);
 
 }  // namespace rtn

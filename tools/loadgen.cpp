@@ -47,9 +47,13 @@ void usage() {
       "Both: --label TEXT --csv PATH (append one row; header written if the file is new)");
 }
 
-std::uint64_t sec_to_ns(double s) { return static_cast<std::uint64_t>(s * 1e9); }
+std::uint64_t sec_to_ns(double s) {
+  return static_cast<std::uint64_t>(s * 1e9);
+}
 
-bool file_exists(const std::string& p) { return static_cast<bool>(std::ifstream(p)); }
+bool file_exists(const std::string& p) {
+  return static_cast<bool>(std::ifstream(p));
+}
 
 void append_csv(const std::string& path, const std::string& header, const std::string& row) {
   if (path.empty()) return;
@@ -258,6 +262,7 @@ int run_tcp(const tools::Args& a) {
     assigned += n;
   }
   std::atomic<bool> failed{false};
+  threads.reserve(workers.size());
   for (auto& w : workers) {
     threads.emplace_back([&w, &failed] {
       try {
@@ -291,7 +296,8 @@ int run_tcp(const tools::Args& a) {
       s.p99_us, s.p999_us, s.max_us, static_cast<unsigned long long>(total.late),
       static_cast<unsigned long long>(total.errors));
   char row[512];
-  std::snprintf(row, sizeof row, "%s,tcp,%d,%d,%zu,%.1f,%u,%.1f,%d,%llu,%.1f,%.3f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%llu,%llu",
+  std::snprintf(row, sizeof row,
+                "%s,tcp,%d,%d,%zu,%.1f,%u,%.1f,%d,%llu,%.1f,%.3f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%llu,%llu",
                 label.c_str(), o.clients, o.threads, o.size, o.rate, o.window, o.duration, o.nodelay ? 1 : 0,
                 static_cast<unsigned long long>(total.replies), mps, mbps, s.min_us, s.p50_us, s.p90_us,
                 s.p99_us, s.p999_us, s.max_us, static_cast<unsigned long long>(total.late),
@@ -419,8 +425,9 @@ int run_udp(const tools::Args& a) {
   }
 
   const std::string bind_host = listen.empty() ? "127.0.0.1" : listen.substr(0, listen.rfind(':'));
-  const auto bind_port =
-      listen.empty() ? std::uint16_t{0} : static_cast<std::uint16_t>(std::stoi(listen.substr(listen.rfind(':') + 1)));
+  const auto bind_port = listen.empty()
+                             ? std::uint16_t{0}
+                             : static_cast<std::uint16_t>(std::stoi(listen.substr(listen.rfind(':') + 1)));
   Fd rfd = udp_bind(bind_host, bind_port);
   set_buffer_sizes(rfd.get(), 0, rcvbuf);
   int actual = 0;
@@ -441,7 +448,8 @@ int run_udp(const tools::Args& a) {
   receiver.join();
 
   const double send_pps = static_cast<double>(c.sent) / seconds;
-  const double rx_span = rr.last_ns > rr.first_ns ? static_cast<double>(rr.last_ns - rr.first_ns) / 1e9 : seconds;
+  const double rx_span =
+      rr.last_ns > rr.first_ns ? static_cast<double>(rr.last_ns - rr.first_ns) / 1e9 : seconds;
   const double recv_pps = static_cast<double>(rr.seq.unique) / rx_span;
   const std::uint64_t lost = listen.empty() && c.sent >= rr.seq.unique ? c.sent - rr.seq.unique : rr.seq.lost;
   const double loss_pct = c.sent > 0 ? 100.0 * static_cast<double>(lost) / static_cast<double>(c.sent) : 0;
@@ -449,15 +457,16 @@ int run_udp(const tools::Args& a) {
       "udp batch=%d rate=%.0f rcvbuf=%d: sent=%llu (%.0f pps) received=%llu (%.0f pps) lost=%llu (%.3f%%) "
       "reordered=%llu dup=%llu bad=%llu\n",
       batch, rate, actual, static_cast<unsigned long long>(c.sent), send_pps,
-      static_cast<unsigned long long>(rr.seq.unique), recv_pps, static_cast<unsigned long long>(lost), loss_pct,
-      static_cast<unsigned long long>(rr.seq.reordered), static_cast<unsigned long long>(rr.seq.duplicates),
-      static_cast<unsigned long long>(rr.bad));
+      static_cast<unsigned long long>(rr.seq.unique), recv_pps, static_cast<unsigned long long>(lost),
+      loss_pct, static_cast<unsigned long long>(rr.seq.reordered),
+      static_cast<unsigned long long>(rr.seq.duplicates), static_cast<unsigned long long>(rr.bad));
   char row[400];
-  std::snprintf(row, sizeof row, "%s,udp,%d,%.0f,%d,%.1f,%llu,%llu,%llu,%.4f,%llu,%llu,%.0f,%.0f,%llu", label.c_str(),
-                batch, rate, actual, seconds, static_cast<unsigned long long>(c.sent),
-                static_cast<unsigned long long>(rr.seq.unique), static_cast<unsigned long long>(lost), loss_pct,
-                static_cast<unsigned long long>(rr.seq.reordered), static_cast<unsigned long long>(rr.seq.duplicates),
-                send_pps, recv_pps, static_cast<unsigned long long>(c.send_errors));
+  std::snprintf(row, sizeof row, "%s,udp,%d,%.0f,%d,%.1f,%llu,%llu,%llu,%.4f,%llu,%llu,%.0f,%.0f,%llu",
+                label.c_str(), batch, rate, actual, seconds, static_cast<unsigned long long>(c.sent),
+                static_cast<unsigned long long>(rr.seq.unique), static_cast<unsigned long long>(lost),
+                loss_pct, static_cast<unsigned long long>(rr.seq.reordered),
+                static_cast<unsigned long long>(rr.seq.duplicates), send_pps, recv_pps,
+                static_cast<unsigned long long>(c.send_errors));
   append_csv(csv,
              "label,mode,batch,rate_pps,rcvbuf,duration_s,sent,received,lost,loss_pct,reordered,duplicates,"
              "send_pps,recv_pps,send_errors",

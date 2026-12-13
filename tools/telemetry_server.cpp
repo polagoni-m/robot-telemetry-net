@@ -173,16 +173,15 @@ int main(int argc, char** argv) try {
   if (stats_ms > 0) {
     loop.add_timer(milliseconds(stats_ms), [&] {
       const auto st = server.stats();
-      std::fprintf(stderr,
-                   "[server] clients=%llu frames_in=%llu frames_out=%llu udp_sent=%llu udp_err=%llu "
-                   "proto_err=%llu timeouts=%llu pauses=%llu\n",
-                   static_cast<unsigned long long>(st.active), static_cast<unsigned long long>(st.frames_in),
-                   static_cast<unsigned long long>(st.frames_out),
-                   static_cast<unsigned long long>(pub.sent()),
-                   static_cast<unsigned long long>(pub.send_errors()),
-                   static_cast<unsigned long long>(st.protocol_errors),
-                   static_cast<unsigned long long>(st.timeouts),
-                   static_cast<unsigned long long>(st.read_pauses));
+      std::fprintf(
+          stderr,
+          "[server] clients=%llu frames_in=%llu frames_out=%llu udp_sent=%llu udp_err=%llu "
+          "proto_err=%llu timeouts=%llu pauses=%llu\n",
+          static_cast<unsigned long long>(st.active), static_cast<unsigned long long>(st.frames_in),
+          static_cast<unsigned long long>(st.frames_out), static_cast<unsigned long long>(pub.sent()),
+          static_cast<unsigned long long>(pub.send_errors()),
+          static_cast<unsigned long long>(st.protocol_errors), static_cast<unsigned long long>(st.timeouts),
+          static_cast<unsigned long long>(st.read_pauses));
     });
   }
   if (run_seconds > 0) {
@@ -200,8 +199,8 @@ int main(int argc, char** argv) try {
   if (!json.empty()) {
     std::ofstream o(json);
     o << "{\"accepted\":" << st.accepted << ",\"closed\":" << st.closed << ",\"frames_in\":" << st.frames_in
-      << ",\"frames_out\":" << st.frames_out << ",\"bytes_in\":" << st.bytes_in << ",\"bytes_out\":"
-      << st.bytes_out << ",\"commands\":" << st.commands << ",\"echoes\":" << st.echoes
+      << ",\"frames_out\":" << st.frames_out << ",\"bytes_in\":" << st.bytes_in
+      << ",\"bytes_out\":" << st.bytes_out << ",\"commands\":" << st.commands << ",\"echoes\":" << st.echoes
       << ",\"protocol_errors\":" << st.protocol_errors << ",\"timeouts\":" << st.timeouts
       << ",\"read_pauses\":" << st.read_pauses << ",\"overload_drops\":" << st.overload_drops
       << ",\"udp_sent\":" << pub.sent() << ",\"udp_send_errors\":" << pub.send_errors() << "}\n";
