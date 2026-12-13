@@ -13,6 +13,9 @@
 // UDP mode: one sender thread and one receiver thread on this host blast
 // 64-byte telemetry packets; reports packets/s and loss. --batch > 1 uses
 // sendmmsg/recvmmsg.
+//
+// CRC mode: single-core CRC-32 throughput over a --size buffer, to see how
+// much of the per-byte server cost is checksumming.
 #include <poll.h>
 #include <sys/socket.h>
 
@@ -26,6 +29,7 @@
 #include "args.hpp"
 #include "rtn/byte_order.hpp"
 #include "rtn/connection.hpp"
+#include "rtn/crc32.hpp"
 #include "rtn/event_loop.hpp"
 #include "rtn/messages.hpp"
 #include "rtn/seq.hpp"
@@ -38,11 +42,12 @@ namespace {
 
 void usage() {
   std::puts(
-      "rtn_loadgen --mode tcp|udp [options]\n"
+      "rtn_loadgen --mode tcp|udp|crc [options]\n"
       "TCP:  --host ADDR --port N --clients N --threads T --size BYTES (>= 8)\n"
       "      --rate MSGS_PER_S_PER_CLIENT (0 = closed loop) --window W\n"
       "      --duration S --warmup S --nodelay 0|1\n"
       "UDP:  --duration S --batch B --rate PPS (0 = as fast as possible) --rcvbuf BYTES\n"
+      "CRC:  --size BYTES --duration S\n"
       "      --target ADDR:PORT (send only)  --listen ADDR:PORT (receive only)\n"
       "Both: --label TEXT --csv PATH (append one row; header written if the file is new)");
 }
@@ -474,6 +479,34 @@ int run_udp(const tools::Args& a) {
   return 0;
 }
 
+// ------------------------------------------------------------------- CRC mode
+
+int run_crc(const tools::Args& a) {
+  const auto size = static_cast<std::size_t>(a.num("size", 65536));
+  const double seconds = a.real("duration", 2);
+  const std::string label = a.str("label", "");
+  const std::string csv = a.str("csv", "");
+  a.check_unknown();
+  std::vector<std::uint8_t> buf(size);
+  for (std::size_t i = 0; i < size; ++i) buf[i] = static_cast<std::uint8_t>(i * 131U);
+  std::uint32_t sink = 0;
+  std::uint64_t bytes = 0;
+  const std::uint64_t start = mono_ns();
+  const std::uint64_t end = start + sec_to_ns(seconds);
+  std::uint64_t now = start;
+  while (now < end) {
+    for (int i = 0; i < 16; ++i) sink ^= crc32(buf.data(), buf.size());
+    bytes += 16 * size;
+    now = mono_ns();
+  }
+  const double mbps = static_cast<double>(bytes) / (static_cast<double>(now - start) / 1e9) / 1e6;
+  std::printf("crc32 size=%zu: %.1f MB/s (checksum %08x)\n", size, mbps, sink);
+  char row[128];
+  std::snprintf(row, sizeof row, "%s,crc,%zu,%.1f,%.1f", label.c_str(), size, seconds, mbps);
+  append_csv(csv, "label,mode,size,duration_s,mb_per_s", row);
+  return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) try {
@@ -485,6 +518,7 @@ int main(int argc, char** argv) try {
   const std::string mode = a.str("mode", "tcp");
   if (mode == "tcp") return run_tcp(a);
   if (mode == "udp") return run_udp(a);
+  if (mode == "crc") return run_crc(a);
   std::fprintf(stderr, "unknown --mode %s\n", mode.c_str());
   return 1;
 } catch (const std::exception& e) {
