@@ -20,6 +20,10 @@
 # usage: sudo is needed for ip netns / tc.
 #   scripts/netem_experiments.sh            full run -> results/netem/
 #   scripts/netem_experiments.sh --quick    2 short scenarios -> results/netem-quick/ (CI)
+# Environment overrides, to run beside another copy of the experiment:
+#   NETEM_PREFIX (rtn: namespaces <p>-srv/<p>-cli, veths <p>v0/<p>v1),
+#   NETEM_SUBNET (10.77.0), NETEM_PORT (47300; UDP uses +1), NETEM_MCAST_PORT (47710),
+#   NETEM_OUT (output directory)
 # Exits 0 with a "SKIP" message if netns/netem are not available.
 set -uo pipefail
 
@@ -28,16 +32,19 @@ BUILD="${BUILD:-$ROOT/build-release}"
 OUT="$ROOT/results/netem"
 QUICK=0
 [ "${1:-}" = "--quick" ] && { QUICK=1; OUT="$ROOT/results/netem-quick"; }
+OUT="${NETEM_OUT:-$OUT}"
 
-NS_S=rtn-srv
-NS_C=rtn-cli
-IF_S=rtnv0
-IF_C=rtnv1
-IP_S=10.77.0.1
-IP_C=10.77.0.2
-PORT=47300
-UDP_PORT=47301
-MCAST_PORT=47710
+P="${NETEM_PREFIX:-rtn}"
+SUBNET="${NETEM_SUBNET:-10.77.0}"
+NS_S="$P-srv"
+NS_C="$P-cli"
+IF_S="${P}v0"
+IF_C="${P}v1"
+IP_S="$SUBNET.1"
+IP_C="$SUBNET.2"
+PORT="${NETEM_PORT:-47300}"
+UDP_PORT=$((PORT + 1))
+MCAST_PORT="${NETEM_MCAST_PORT:-47710}"
 
 SUDO="sudo -n"
 skip() { echo "SKIP: $*"; exit 0; }
