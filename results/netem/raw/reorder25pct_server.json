@@ -1,1 +1,1 @@
-{"accepted":6,"closed":6,"frames_in":15687,"frames_out":15767,"bytes_in":243404783,"bytes_out":243405606,"commands":300,"echoes":15317,"protocol_errors":0,"timeouts":0,"read_pauses":0,"overload_drops":0,"udp_sent":7487,"udp_send_errors":0}
+{"accepted":6,"closed":6,"frames_in":17028,"frames_out":17107,"bytes_in":265451507,"bytes_out":265452302,"commands":300,"echoes":16658,"protocol_errors":0,"timeouts":0,"read_pauses":0,"overload_drops":0,"udp_sent":7490,"udp_send_errors":0}

@@ -1,1 +1,1 @@
-qdisc netem 8014: root refcnt 13 limit 10000 duplicate 2%
+qdisc netem 8023: root refcnt 13 limit 10000 duplicate 2%

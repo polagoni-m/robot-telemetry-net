@@ -1,1 +1,1 @@
-qdisc netem 800a: root refcnt 13 limit 10000 delay 10ms
+qdisc netem 8019: root refcnt 13 limit 10000 delay 10ms

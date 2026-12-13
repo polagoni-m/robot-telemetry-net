@@ -1,1 +1,1 @@
-qdisc netem 8012: root refcnt 13 limit 10000 delay 10ms reorder 25% 50% gap 1
+qdisc netem 8021: root refcnt 13 limit 10000 delay 10ms reorder 25% 50% gap 1

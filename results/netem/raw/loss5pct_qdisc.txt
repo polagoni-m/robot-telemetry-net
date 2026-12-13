@@ -1,1 +1,1 @@
-qdisc netem 8010: root refcnt 13 limit 10000 loss 5%
+qdisc netem 801f: root refcnt 13 limit 10000 loss 5%

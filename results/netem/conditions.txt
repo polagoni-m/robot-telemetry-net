@@ -1,8 +1,8 @@
-date: 2026-12-13T17:53:26-05:00
+date: 2026-12-13T18:32:03-05:00
 kernel: 6.18.58.1-microsoft-standard-WSL2
 environment: WSL2; veth pair between two network namespaces on one kernel
 netem applied to egress of both veth ends (delay is per direction)
 udp telemetry: 500 Hz for 15s; tcp runs: 8s + 1s warmup
-load average at start: 7.26 5.37 4.69
-discovery across veth: OK ([client] found 'robot-1' (id 1) at 10.77.0.1:47300)
-load average at end: 11.96 6.46 5.10
+load average at start: 1.76 2.55 3.02
+discovery across veth: OK ([client] found 'robot-1' (id 1) at 10.78.0.1:48300)
+load average at end: 0.39 1.29 2.36

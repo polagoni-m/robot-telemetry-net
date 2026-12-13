@@ -1,5 +1,5 @@
-[client] discovering on 239.255.77.77:47710 ...
-[client] found 'robot-1' (id 1) at 10.77.0.1:47300
+[client] discovering on 239.255.77.77:48710 ...
+[client] found 'robot-1' (id 1) at 10.78.0.1:48300
 [client] state: connecting
 [client] state: handshaking
 [client] state: connected

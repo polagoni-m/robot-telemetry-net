@@ -1,15 +1,15 @@
-[server] 'robot-1' listening on 10.77.0.1:47300, telemetry 500 Hz
-[server] client 1 'operator' connected from 10.77.0.2:39970
-[server] client 1 'operator' disconnected from 10.77.0.2:39970
-[server] client 1 'loadgen' connected from 10.77.0.2:43958
-[server] client 1 'loadgen' disconnected from 10.77.0.2:43958
-[server] client 3 'loadgen' connected from 10.77.0.2:34900
-[server] client 1 'loadgen' connected from 10.77.0.2:34888
-[server] client 2 'loadgen' connected from 10.77.0.2:34918
-[server] client 4 'loadgen' connected from 10.77.0.2:34916
-[server] client 1 'loadgen' disconnected from 10.77.0.2:34888
-[server] client 2 'loadgen' disconnected from 10.77.0.2:34918
-[server] client 3 'loadgen' disconnected from 10.77.0.2:34900
-[server] client 4 'loadgen' disconnected from 10.77.0.2:34916
+[server] 'robot-1' listening on 10.78.0.1:48300, telemetry 500 Hz
+[server] client 1 'operator' connected from 10.78.0.2:60350
+[server] client 1 'operator' disconnected from 10.78.0.2:60350
+[server] client 1 'loadgen' connected from 10.78.0.2:45948
+[server] client 1 'loadgen' disconnected from 10.78.0.2:45948
+[server] client 1 'loadgen' connected from 10.78.0.2:60894
+[server] client 3 'loadgen' connected from 10.78.0.2:60900
+[server] client 4 'loadgen' connected from 10.78.0.2:60902
+[server] client 2 'loadgen' connected from 10.78.0.2:60908
+[server] client 1 'loadgen' disconnected from 10.78.0.2:60894
+[server] client 2 'loadgen' disconnected from 10.78.0.2:60908
+[server] client 3 'loadgen' disconnected from 10.78.0.2:60900
+[server] client 4 'loadgen' disconnected from 10.78.0.2:60902
 [server] signal 15: shutting down
-[server] stopped: accepted=6 udp_sent=7498
+[server] stopped: accepted=6 udp_sent=7499

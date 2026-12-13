@@ -1,1 +1,1 @@
-qdisc netem 8016: root refcnt 13 limit 10000 delay 20ms  5ms loss 2% duplicate 1%
+qdisc netem 8025: root refcnt 13 limit 10000 delay 20ms  5ms loss 2% duplicate 1%
