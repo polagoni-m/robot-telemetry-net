@@ -1,0 +1,5 @@
+[client] state: connecting
+[client] state: handshaking
+[client] state: connected
+[client] state: closing
+[client] state: stopped

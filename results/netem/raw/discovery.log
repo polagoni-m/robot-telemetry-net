@@ -1,0 +1,7 @@
+[client] discovering on 239.255.77.77:47710 ...
+[client] found 'robot-1' (id 1) at 10.77.0.1:47300
+[client] state: connecting
+[client] state: handshaking
+[client] state: connected
+[client] state: closing
+[client] state: stopped
