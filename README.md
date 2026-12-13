@@ -4,6 +4,10 @@
 
 A C++17 networking library and tools for robot telemetry and commands, written directly on Linux POSIX sockets: a reliable **TCP command channel** (versioned length-prefixed framing, epoll server, backpressure, heartbeats, reconnect with backoff) and a **UDP telemetry stream** (fixed 64-byte packets, loss/reorder/duplicate accounting, multicast discovery). Benchmarked on loopback and tested under `tc netem` delay, loss, reordering and duplication.
 
+![Demo: discovery, commands and UDP loss accounting under netem](docs/demo.gif)
+
+*A recorded session (`scripts/record_demo.sh --record`): robot and operator in two network namespaces joined by a veth pair with `netem delay 10ms loss 2%` on both ends. The client finds the server by multicast, sends 20 commands/s and counts UDP telemetry loss. Real output, rendered with asciinema + agg; nothing is simulated beyond the netem impairment.*
+
 No Boost.Asio or other networking framework: the point is the socket-level details (non-blocking connect, partial reads and writes, `EAGAIN`, `EPOLLOUT` management, half-close vs RST, `TIME_WAIT`, Nagle).
 
 | | |
@@ -62,7 +66,8 @@ tools/         telemetry_server.cpp telemetry_client.cpp loadgen.cpp
 tests/unit/    framing, byte order, CRC, fuzz, sequence tracker, backoff, telemetry, stats
 tests/integration/  real sockets on 127.0.0.1: many clients, restart/reconnect, malformed input,
                     backpressure, UDP stream, multicast discovery
-scripts/       check.sh, bench_loopback.sh, netem_experiments.sh, plot_bench.py, netem_summary.py
+scripts/       check.sh, bench_loopback.sh, netem_experiments.sh, record_demo.sh, plot_bench.py, netem_summary.py
+docs/          demo.gif
 results/       every number in this README, plus plots and test logs
 ```
 
@@ -132,9 +137,9 @@ Serialization never casts buffers to structs: every field is written and read wi
 
 **Backpressure with bounded queues.** Each client has a send queue with a high watermark (1 MiB), a low watermark (256 KiB) and a hard limit (8 MiB). Above the high watermark the server stops reading that client: its requests stay in the kernel receive buffer, the advertised TCP window drops to zero and the *client's* writes block, which is TCP flow control used as end-to-end backpressure. Reading resumes below the low watermark (hysteresis, so it does not flap). Server-pushed data (broadcast) to a client that never reads would bypass that, so at the hard limit the client is dropped with an RST (`SO_LINGER {1,0}`) instead of letting the kernel try to deliver its backlog. The client library is bounded too: `send()` refuses with `nullopt` when its queue is full.
 
-**Heartbeats, timeouts, reconnect.** Both sides send HEARTBEAT every 500 ms and treat 2 s without *any* received byte as a dead peer. TCP keepalive defaults to 2 hours and only proves the peer's kernel is alive; an application heartbeat also catches a hung process (the `MuteServer` test fixture keeps TCP up but never answers). The client reconnects with exponential backoff (100 ms doubling to 5 s) and jitter (each delay drawn from the upper half of the ceiling, per-client seed), so a fleet that lost the same server does not reconnect in lockstep. The backoff resets only after a successful HELLO_ACK, not after a bare TCP connect.
+**Heartbeats, timeouts, reconnect.** Both sides send HEARTBEAT every 500 ms and treat 2 s without *any* received byte as a dead peer. TCP keepalive defaults to 2 hours and only proves the peer's kernel is alive; an application heartbeat also catches a hung process (the `MuteServer` test fixture keeps TCP up but never answers). The client reconnects with exponential backoff (100 ms doubling to 5 s) and jitter (each delay drawn from the upper half of the ceiling, per-client seed), so a fleet that lost the same server does not reconnect in lockstep. The backoff resets only after a successful HELLO_ACK, not after a bare TCP connect. While the server has paused reading a client (backpressure), that client's heartbeats sit unread in the kernel, so during a pause the peer accepting reply bytes counts as liveness instead; a peer that stops reading still times out.
 
-**Graceful shutdown.** `shutdown()` stops accepting, sends BYE to every client and flushes; each session then half-closes (`shutdown(SHUT_WR)`) and reads until the peer's FIN before closing. Closing with unread input would make Linux send an RST, which can destroy the BYE or ERROR the peer has not read yet. Every closing stage has a 1 s grace deadline, so a peer that never answers cannot hold the server open. The listener uses `SO_REUSEADDR` so a restarted server can bind while old connections sit in `TIME_WAIT`.
+**Graceful shutdown.** `shutdown()` stops accepting, sends BYE to every client and flushes; each session then half-closes (`shutdown(SHUT_WR)`) and reads until the peer's FIN before closing. Closing with unread input would make Linux send an RST, which can destroy the BYE or ERROR the peer has not read yet. Every closing stage has a 1 s grace deadline, so a peer that never answers cannot hold the server open. A client that half-closes (`shutdown(SHUT_WR)` after its last request) is not dropped on EOF: the server answers every complete frame it received, flushes the replies, and then takes the same lingering-close path. The listener uses `SO_REUSEADDR` so a restarted server can bind while old connections sit in `TIME_WAIT`.
 
 **UDP for telemetry, TCP for commands.** Telemetry is periodic and latest-value-wins: a retransmitted old pose is worth less than the next one, and on TCP one lost segment would stall all later samples (head-of-line blocking; see the RTO-sized command latencies under loss in the netem results). Commands must arrive once and in order, so they stay on TCP with an application-level ack. A burst of telemetry loss can never delay an e-stop. The receiver measures what the network did instead of hiding it: a 32-bit sequence number is unwrapped with serial-number arithmetic (RFC 1982) and a 4096-entry bitmap window separates late (reordered) packets from duplicates.
 
@@ -166,7 +171,10 @@ build/tools/rtn_loadgen --mode udp --batch 32 --duration 3
 # regenerate the results in this README
 scripts/bench_loopback.sh          # about 11 minutes; results/bench/*.csv, summary.md, plots
 scripts/netem_experiments.sh       # about 5 minutes, needs sudo; results/netem/*, plots
+scripts/record_demo.sh             # the session in docs/demo.gif (--record re-renders it)
 ```
+
+The netem and demo scripts create namespaces `rtn-srv`/`rtn-cli`, veths `rtnv0`/`rtnv1` and the subnet 10.77.0.0/24 by default; `NETEM_PREFIX`, `NETEM_SUBNET`, `NETEM_PORT`, `NETEM_MCAST_PORT` and `NETEM_OUT` change them, so a second copy can run beside the first.
 
 Every tool prints `--help`. Ctrl-C on the server performs the graceful shutdown (BYE, flush, drain).
 
@@ -176,14 +184,14 @@ Every tool prints `--help`. Ctrl-C on the server performs the graceful shutdown 
 |---|---|
 | `tests/unit` (47 tests) | frame layout and round trip at 0 B to 1 MiB; reassembly fed **one byte at a time**; many frames per read; rejection of bad magic, version, type, reserved bits, oversize length (before buffering) and CRC; CRC-32 check values and every single-bit flip; big-endian and float encoding, bounds-checked reader; sequence arithmetic and tracker across the **2^32 wrap**, reorder, duplicates, window sliding and a randomized ground-truth comparison; backoff schedule, cap, reset, jitter bounds and seeding; telemetry packet layout and corruption; percentile math |
 | `tests/unit/test_frame_fuzz.cpp` | randomized framing: random payloads with random read splits always reassemble; a random bit flip anywhere is never delivered as a valid frame; random garbage never crashes or grows buffers without bound (fixed seeds; `RTN_FUZZ_ITERS` runs longer) |
-| `tests/integration` (23 tests, real sockets on 127.0.0.1) | handshake, echo, command ack, heartbeats; 64 concurrent clients x 50 requests; idle-timeout of a silent client; handshake and sequence-gap enforcement; a 900 KiB echo through a 64 KiB send buffer (partial writes counted); graceful shutdown with BYE; **server restart with client auto-reconnect** (single client and 20 clients); backoff instead of spinning; heartbeat timeout against a hung server; **malformed input** (HTTP text, bad CRC, 512 MiB length claim, truncated frame, 100 connections of random abuse) without crashing and while still serving a good client; **backpressure** (server stops reading a non-reading client, other clients unaffected, nothing lost); broadcast overload drop; client-side queue limit; UDP stream on loopback; server-to-client telemetry subscription; multicast discovery |
+| `tests/integration` (26 tests, real sockets on 127.0.0.1) | handshake, echo, command ack, heartbeats; 64 concurrent clients x 50 requests; idle-timeout of a silent client; handshake and sequence-gap enforcement; a 900 KiB echo through a 64 KiB send buffer (partial writes counted); graceful shutdown with BYE; **server restart with client auto-reconnect** (single client and 20 clients); backoff instead of spinning; heartbeat timeout against a hung server; **malformed input** (HTTP text, bad CRC, 512 MiB length claim, truncated frame, 100 connections of random abuse) without crashing and while still serving a good client; **backpressure** (server stops reading a non-reading client, other clients unaffected, nothing lost); a slow reader stays connected through long read pauses; a **half-closed client** still gets all 150 replies; broadcast overload drop; client-side queue limit and oversize-payload refusal; UDP stream on loopback; server-to-client telemetry subscription; multicast discovery |
 
 Logs of the last local runs: [`results/tests/`](results/tests/).
 
 
 ## Results
 
-All numbers below are copied from files in [`results/`](results/), which the scripts regenerate. Loopback numbers are the **median of 3 runs** (5 s measured after a 1 s warm-up each); per-run rows are in the CSV files. Environment: WSL2 (kernel 6.18, Hyper-V VM) on an AMD Ryzen 5 8645HS laptop, 12 logical CPUs, GCC 13, Release build; server pinned to CPU 0, load generator to CPUs 1-11; other workloads were running on the machine (1-minute load average 2.0 to 7.3 at the start of the runs, see `results/bench/machine_*.txt`). **Read [Limits](#limits-read-before-quoting-any-number) before quoting any of them.**
+All numbers below are copied from files in [`results/`](results/), which the scripts regenerate, and were measured on the code in this repository. Loopback numbers are the **median of 3 runs** (5 s measured after a 1 s warm-up each); per-run rows are in the CSV files. Environment: WSL2 (kernel 6.18, Hyper-V VM) on an AMD Ryzen 5 8645HS laptop, 12 logical CPUs, GCC 13, Release build; server pinned to CPU 0, load generator to CPUs 1-11; other workloads were running on the same laptop (1-minute load average 1.65 at the start and 1.92 at the end of the benchmark run, `results/bench/machine_size_clients_openloop_nagle_udp_crc.txt`). Figures vary from run to run on this shared machine; the per-run rows show the spread. **Read [Limits](#limits-read-before-quoting-any-number) before quoting any of them.**
 
 ### TCP on loopback ([`results/bench/summary.md`](results/bench/summary.md))
 
@@ -191,11 +199,11 @@ Round-trip latency, one client, one request in flight (ECHO_REQUEST -> ECHO_REPL
 
 | Payload | msgs/s | p50 RTT | p90 RTT | p99 RTT |
 |---:|---:|---:|---:|---:|
-| 16 B | 10,699 | 84.6 us | 107 us | 220 us |
-| 64 B | 10,794 | 85.3 us | 108 us | 205 us |
-| 1 KiB | 10,017 | 90.8 us | 115 us | 218 us |
-| 16 KiB | 4,023 | 232 us | 283 us | 502 us |
-| 64 KiB | 1,451 | 658 us | 773 us | 1,438 us |
+| 16 B | 11,417 | 81.2 us | 102 us | 166 us |
+| 64 B | 11,532 | 80.7 us | 101 us | 158 us |
+| 1 KiB | 10,492 | 89.0 us | 111 us | 179 us |
+| 16 KiB | 4,185 | 226 us | 270 us | 448 us |
+| 64 KiB | 1,517 | 633 us | 738 us | 1,186 us |
 
 ![TCP RTT vs message size](results/plots/bench_latency_vs_size.png)
 
@@ -203,49 +211,49 @@ Throughput, 8 clients x 32 requests in flight (pipelined), one server thread:
 
 | Payload | msgs/s | payload MB/s (one direction) | p50 RTT | p99 RTT |
 |---:|---:|---:|---:|---:|
-| 16 B | 597,832 | 9.6 | 403 us | 1,094 us |
-| 64 B | 561,866 | 36.0 | 419 us | 1,396 us |
-| 256 B | 438,347 | 112 | 505 us | 1,767 us |
-| 1 KiB | 164,312 | 168 | 1,315 us | 3,800 us |
-| 4 KiB | 51,560 | 211 | 4,280 us | 10,142 us |
-| 64 KiB | 3,394 | 222 | 74,184 us | 81,988 us |
+| 16 B | 622,331 | 10.0 | 389 us | 1,141 us |
+| 64 B | 587,568 | 37.6 | 405 us | 1,213 us |
+| 256 B | 457,996 | 117 | 477 us | 1,660 us |
+| 1 KiB | 180,258 | 185 | 1,211 us | 2,978 us |
+| 4 KiB | 53,584 | 219 | 4,116 us | 9,556 us |
+| 64 KiB | 3,424 | 224 | 73,587 us | 77,759 us |
 
 ![TCP throughput vs message size](results/plots/bench_throughput_vs_size.png)
 
-Where the ceiling comes from: from about 4 KiB upward the single server thread levels off at about 220 MB/s of payload. The byte-wise table CRC-32 measures 314 to 430 MB/s on one core (`crc.csv`), and an echo checksums every byte twice (verify on receive, compute on send), which puts a CRC-only bound at about 157 to 215 MB/s, the same range. Slicing-by-8 CRC or dropping the CRC under TLS would be the first optimisations. With pipelining, large-message RTTs are queueing delay: 32 requests in flight per client wait behind each other.
+Where the ceiling comes from: from 4 KiB upward the single server thread levels off at 219 to 224 MB/s of payload. The byte-wise table CRC-32 measures 581 to 707 MB/s on one core (`crc.csv`), and an echo checksums every byte twice (verify on receive, compute on send), which alone would cap the echo at roughly 290 to 350 MB/s; the remaining per-byte cost is copying (socket -> decoder buffer -> frame payload -> send queue). Slicing-by-8 CRC, or dropping the CRC under TLS, and fewer copies would be the first optimisations. With pipelining, large-message RTTs are queueing delay: 32 requests in flight per client wait behind each other.
 
 Scaling with clients (64 B, each client one request in flight):
 
 | Clients | msgs/s | p50 RTT | p99 RTT |
 |---:|---:|---:|---:|
-| 1 | 10,494 | 85.0 us | 250 us |
-| 8 | 39,887 | 169 us | 533 us |
-| 32 | 58,546 | 485 us | 1,542 us |
-| 128 | 64,115 | 1,751 us | 4,376 us |
-| 256 | 50,818 | 4,690 us | 10,130 us |
+| 1 | 11,339 | 81.6 us | 188 us |
+| 8 | 40,731 | 163 us | 592 us |
+| 32 | 61,022 | 468 us | 1,319 us |
+| 128 | 69,719 | 1,729 us | 3,727 us |
+| 256 | 37,942 | 6,469 us | 12,546 us |
 
 ![Scaling with clients](results/plots/bench_vs_clients.png)
 
-Ping-pong costs a `recv` + `sendmsg` + `epoll_wait` cycle on the server for every message, so one server thread saturates at roughly 60,000 messages/s whatever the number of clients; after that, adding clients only adds queueing (Little's law: about 128 clients / 64k msgs/s = 2 ms, matching the 1.75 ms p50). With 8 clients pipelining 32 requests each, the same thread moves about 560,000 msgs/s, because one `recv` returns many frames and one `sendmsg` writes many replies. No errors in any run.
+Ping-pong costs a `recv` + `sendmsg` + `epoll_wait` cycle on the server for every message, so one server thread saturates at roughly 60,000 to 70,000 messages/s; after that, adding clients only adds queueing (Little's law: 128 clients / 69.7k msgs/s = 1.84 ms, matching the 1.73 ms p50). At 256 clients throughput falls to 38k msgs/s, with 4 load-generator threads now juggling 64 connections each. With 8 clients pipelining 32 requests each, the same server thread moves about 590,000 msgs/s at 64 B, because one `recv` returns many frames and one `sendmsg` writes many replies. No errors in any run.
 
 Open loop, 32 clients each sending at a fixed rate (64 B):
 
 | Offered (total) | Achieved | p50 RTT | p99 RTT |
 |---:|---:|---:|---:|
-| 3,200 msgs/s | 3,200 | 106 us | 881 us |
-| 32,000 msgs/s | 32,000 | 79.6 us | 2,771 us |
-| 128,000 msgs/s | 127,998 | 172 us | 2,328 us |
+| 3,200 msgs/s | 3,200 | 112 us | 3,825 us |
+| 32,000 msgs/s | 32,000 | 70.0 us | 2,374 us |
+| 128,000 msgs/s | 127,995 | 167 us | 917 us |
 
 #### Nagle: `TCP_NODELAY` on vs off
 
 | `TCP_NODELAY` | In flight | msgs/s | p50 RTT | p99 RTT | max RTT |
 |---:|---:|---:|---:|---:|---:|
-| on | 1 | 11,332 | 82.1 us | 173 us | 3,264 us |
-| on | 8 | 134,711 | 48.6 us | 172 us | 4,584 us |
-| off | 1 | 10,258 | 82.0 us | 195 us | 47,133 us |
-| off | 8 | 104,040 | 74.7 us | 204 us | 3,292 us |
+| on | 1 | 11,566 | 81.9 us | 151 us | 2,871 us |
+| on | 8 | 140,367 | 48.0 us | 160 us | 3,542 us |
+| off | 1 | 11,191 | 77.0 us | 128 us | 47,838 us |
+| off | 8 | 125,426 | 61.3 us | 143 us | 3,028 us |
 
-With one request in flight Nagle rarely has anything to hold back, so the median is unchanged, but every one of the three runs with Nagle on had a worst-case RTT of 45 to 47 ms (`tcp_nagle.csv`), the classic Nagle plus delayed-ACK stall; with `TCP_NODELAY` the worst case was 1.3 to 10.3 ms. With 8 requests in flight, Nagle holds small replies until earlier ones are acknowledged: throughput drops 23% and the median RTT rises 54%. On loopback the ACK comes back within microseconds; on a real link each hold lasts up to an RTT, so the gap grows.
+With one request in flight Nagle rarely has anything to hold back, so the median is unchanged, but every one of the three runs with Nagle enabled (`TCP_NODELAY` off) had a worst-case RTT of 45.9 to 47.9 ms (`tcp_nagle.csv`), the classic Nagle plus delayed-ACK stall; with `TCP_NODELAY` the worst case was 1.5 to 4.8 ms. With 8 requests in flight, Nagle holds small replies until earlier ones are acknowledged: throughput drops 11% and the median RTT rises 28%. On loopback the ACK comes back within microseconds; on a real link each hold lasts up to an RTT, so the gap grows.
 
 ![Nagle](results/plots/bench_nagle.png)
 
@@ -255,9 +263,9 @@ With one request in flight Nagle rarely has anything to hold back, so the median
 
 | Sender | Target | Sent pps | Received pps | Loss |
 |---|---:|---:|---:|---:|
-| `send()` per packet | max | 179,038 | 179,038 | 0.000% |
-| `sendmmsg()` batches of 32 | max | 219,829 | 219,828 | 0.000% |
-| `send()` per packet, paced | 100,000 pps | 100,000 | 100,002 | 0.000% |
+| `send()` per packet | max | 208,741 | 208,747 | 0.000% |
+| `sendmmsg()` batches of 32 | max | 269,067 | 269,065 | 0.000% |
+| `send()` per packet, paced | 100,000 pps | 100,000 | 100,001 | 0.000% |
 
 (Received pps is computed over the receiver's first-to-last packet span, which is why it can be a hair above the sent rate.) In this VM the per-datagram kernel path on the sending side, not the receiver, is the limit: the receive buffer (8 MiB as reported by `getsockopt`) never overflowed.
 
@@ -267,29 +275,29 @@ Two network namespaces joined by a veth pair; the same netem qdisc is applied to
 
 | Scenario (netem, each direction) | UDP loss | UDP reordered | UDP dup | UDP one-way p50 / p99 | Command RTT p50 / p99 | TCP ping-pong p50 / p99 | TCP bulk |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| baseline (none) | 0.0% | 0 | 0 | 0.065 / 0.375 ms | 0.183 / 0.966 ms | 0.082 / 0.24 ms | 226.2 MB/s |
-| delay 10ms | 0.0% | 0 | 0 | 10.09 / 10.52 ms | 20.21 / 21.10 ms | 20.22 / 20.79 ms | 51.1 MB/s |
-| delay 10ms, jitter 3ms (normal) | 0.0% | 3,076 | 0 | 10.10 / 16.94 ms | 20.41 / 30.13 ms | 20.11 / 30.72 ms | 42.3 MB/s |
-| loss 1% | 1.027% | 0 | 0 | 0.074 / 0.403 ms | 0.162 / 50.16 ms | 0.045 / 209.8 ms | 208.0 MB/s |
-| loss 5% | 5.088% | 0 | 0 | 0.082 / 0.715 ms | 0.217 / 214.1 ms | 0.094 / 296.1 ms | 37.9 MB/s |
-| delay 10ms, reorder 25% (corr. 50%) | 0.0% | 1,609 | 0 | 10.09 / 10.52 ms | 20.22 / 20.81 ms | 20.18 / 20.79 ms | 25.7 MB/s |
-| duplicate 2% | 0.0% | 0 | 135 | 0.067 / 2.62 ms | 0.189 / 9.94 ms | 0.029 / 0.53 ms | 186.1 MB/s |
-| WAN mix: delay 20ms +/- 5ms, loss 2%, dup 1% | 2.056% | 3,679 | 60 | 20.32 / 32.67 ms | 42.04 / 137.3 ms | 42.68 / 308.1 ms | 1.29 MB/s |
+| baseline (none) | 0.0% | 0 | 0 | 0.048 / 0.123 ms | 0.164 / 0.263 ms | 0.075 / 0.139 ms | 261.4 MB/s |
+| delay 10ms | 0.0% | 0 | 0 | 10.06 / 10.18 ms | 20.21 / 20.51 ms | 20.17 / 20.57 ms | 51.5 MB/s |
+| delay 10ms, jitter 3ms (normal) | 0.013% | 2,985 | 0 | 10.05 / 17.12 ms | 20.31 / 29.01 ms | 20.45 / 28.74 ms | 37.7 MB/s |
+| loss 1% | 1.040% | 0 | 0 | 0.046 / 0.113 ms | 0.164 / 158.8 ms | 0.076 / 205.6 ms | 257.5 MB/s |
+| loss 5% | 5.067% | 0 | 0 | 0.044 / 0.090 ms | 0.173 / 168.6 ms | 0.079 / 217.7 ms | 31.6 MB/s |
+| delay 10ms, reorder 25% (corr. 50%) | 0.0% | 1,543 | 0 | 10.06 / 10.15 ms | 20.20 / 20.32 ms | 20.21 / 20.31 ms | 28.2 MB/s |
+| duplicate 2% | 0.0% | 0 | 156 | 0.048 / 0.099 ms | 0.185 / 0.279 ms | 0.079 / 0.159 ms | 247.7 MB/s |
+| WAN mix: delay 20ms +/- 5ms, loss 2%, dup 1% | 1.837% | 4,005 | 71 | 20.04 / 31.69 ms | 41.56 / 143.3 ms | 41.57 / 539.6 ms | 1.17 MB/s |
 
 ![netem UDP](results/plots/netem_udp.png)
 ![netem TCP](results/plots/netem_tcp.png)
 
 What the table shows:
-- **The UDP receiver's accounting matches what netem was told to do:** 1.03% and 5.09% loss for `loss 1%` and `loss 5%`, duplicates only when duplication is configured, and reordering only when packets get independent delays (jitter, or `reorder`). Duplicates are recognised and never counted as new samples; no packet failed its CRC.
-- **Loss hurts TCP latency in steps of the retransmission timeout.** With 1% loss the median ping-pong RTT is unchanged, but p99 jumps to 210 ms, which is Linux's 200 ms minimum RTO: a lone small message that is lost produces no duplicate ACKs, so fast retransmit cannot fire. This head-of-line blocking is the reason telemetry is on UDP, where a lost sample costs one sample and nothing waits behind it.
-- **Bulk throughput with 10 ms delay is limited by the application window, not by TCP:** 4 clients x 16 x 16 KiB = 1 MiB in flight per 20.2 ms RTT is about 52 MB/s, and 51.1 MB/s was measured. Loss on top of delay is what collapses TCP: 1.29 MB/s in the WAN mix, where every loss also halves the congestion window.
-- Pure reordering at 10 ms delay halves bulk throughput (25.7 vs 51.1 MB/s): reordered segments trigger duplicate ACKs and spurious fast retransmits.
+- **The UDP receiver's accounting matches what netem was told to do:** 1.04% and 5.07% loss for `loss 1%` and `loss 5%`, duplicates only when duplication is configured, and reordering only when packets get independent delays (jitter, or `reorder`). Duplicates are recognised and never counted as new samples; no packet failed its CRC. (In the jitter run, 1 of 7,479 packets was never received.)
+- **Loss hurts TCP latency in steps of the retransmission timeout.** With 1% loss the median ping-pong RTT is unchanged, but p99 jumps to 206 ms, which is Linux's 200 ms minimum RTO: a lone small message that is lost produces no duplicate ACKs, so fast retransmit cannot fire. This head-of-line blocking is the reason telemetry is on UDP, where a lost sample costs one sample and nothing waits behind it.
+- **Bulk throughput with 10 ms delay is limited by the application window, not by TCP:** 4 clients x 16 x 16 KiB = 1 MiB in flight per 20.2 ms RTT is about 52 MB/s, and 51.5 MB/s was measured. Loss on top of delay is what collapses TCP: 1.17 MB/s in the WAN mix, where every loss also halves the congestion window.
+- Pure reordering at 10 ms delay roughly halves bulk throughput (28.2 vs 51.5 MB/s): reordered segments trigger duplicate ACKs and spurious fast retransmits.
 
-Notes: the server's 500 Hz timer coalesces missed expirations instead of bursting to catch up, so on a busy machine fewer samples were sent in some scenarios (`udp_expected` is 6,437 to 7,500 for 7,500 nominal; the `*_server.json` files have the sender's counts). Sequence numbers are assigned per sent packet, so this does not appear as loss. One-way delay uses `CLOCK_MONOTONIC` on both ends, which is valid here only because both namespaces share one kernel.
+Notes: the server's 500 Hz timer coalesces missed expirations instead of bursting to catch up, so slightly fewer samples than nominal were sent in some scenarios (`udp_expected` is 7,460 to 7,500 for 7,500 nominal; the `*_server.json` files have the sender's counts). Sequence numbers are assigned per sent packet, so this does not appear as loss. One-way delay uses `CLOCK_MONOTONIC` on both ends, which is valid here only because both namespaces share one kernel. The namespace, veth and address names in `results/netem/raw/` (`rtv-*`, 10.78.0.0/24) come from the environment overrides used for that run.
 
 ### Tests and static analysis
 
-`results/tests/ctest_default.txt`, `ctest_asan.txt` and `ctest_tsan.txt`: 70 of 70 tests pass in the default, AddressSanitizer + UndefinedBehaviorSanitizer, and ThreadSanitizer builds. `clang-tidy` (bugprone, performance and concurrency checks, warnings as errors), `cppcheck` and `clang-format --dry-run --Werror` are clean; CI runs all of them.
+`results/tests/ctest_default.txt`, `ctest_asan.txt` and `ctest_tsan.txt`: 73 of 73 tests (47 unit, 26 integration) pass in the default, AddressSanitizer + UndefinedBehaviorSanitizer, and ThreadSanitizer builds. `clang-tidy` (bugprone, performance and concurrency checks, warnings as errors), `cppcheck` and `clang-format --dry-run --Werror` are clean; CI runs all of them with GCC and Clang. The CI netem job runs a short 2-scenario version of the experiment on the GitHub runner; if the runner cannot create namespaces or load `sch_netem`, the script prints `SKIP: ...` and the job passes without numbers. The committed netem results come only from the local runs described above.
 
 
 ## Limits (read before quoting any number)
@@ -297,7 +305,7 @@ Notes: the server's 500 Hz timer coalesces missed expirations instead of burstin
 - **Loopback and veth inside WSL2 only.** The benchmarks use the loopback interface (64 KiB MTU, no NIC, no wire), and the netem runs use a veth pair between two network namespaces on one kernel. Both run in a WSL2 Hyper-V VM on a Windows laptop (AMD Ryzen 5 8645HS, 12 logical CPUs, 15 GiB), while other workloads were using the same machine (load averages are recorded in `results/bench/machine_*.txt` and `results/netem/conditions.txt`). VM scheduling and timer behaviour dominate the tail latencies. None of these numbers describe a physical network, Wi-Fi or a real robot.
 - **One-way UDP delay** uses the sender's `CLOCK_MONOTONIC`, which is only comparable because both ends share one kernel. Across machines it would need synchronized clocks (PTP) or RTT-based measurement.
 - **Not a production protocol.** No TLS, no authentication or authorization, no replay protection, IPv4 only, no protocol negotiation beyond a version byte. Anyone who can reach the port can send commands.
-- **Single-threaded server.** Throughput is bounded by one core. At large messages a byte-wise table CRC-32, computed twice per echoed byte, is the bottleneck (see the CRC table).
+- **Single-threaded server.** Throughput is bounded by one core. At large messages the byte-wise table CRC-32, computed twice per echoed byte, is the largest per-byte cost (see the CRC table); this is inferred from the numbers, not profiled.
 - **Telemetry has no congestion response** and a fixed rate; under sustained loss it keeps sending, which is fine on a LAN and unfriendly on a shared WAN.
 - **Housekeeping is O(clients) per 10 ms tick** (idle and heartbeat checks scan every session). Fine for thousands of clients, not for 100k; a timer wheel would fix it.
 - **Out of file descriptors** (`EMFILE` on accept) is only logged; with level-triggered epoll the listener stays readable and the loop busy-polls until an fd frees up. The usual fix is a reserved spare fd to accept-and-close.
