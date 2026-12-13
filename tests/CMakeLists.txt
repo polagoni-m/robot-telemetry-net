@@ -12,7 +12,10 @@ add_executable(rtn_unit_tests
   unit/test_stats.cpp
 )
 target_link_libraries(rtn_unit_tests PRIVATE rtn GTest::gtest_main)
-gtest_discover_tests(rtn_unit_tests DISCOVERY_TIMEOUT 30 PROPERTIES LABELS unit)
+# PRE_TEST: list tests when ctest runs, not at build time, so sanitizer
+# binaries that need a special environment (TSan + ASLR) still build.
+gtest_discover_tests(rtn_unit_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 30
+                     PROPERTIES LABELS unit)
 
 add_executable(rtn_integration_tests
   integration/test_tcp_server.cpp
@@ -22,5 +25,5 @@ add_executable(rtn_integration_tests
   integration/test_udp.cpp
 )
 target_link_libraries(rtn_integration_tests PRIVATE rtn GTest::gtest_main)
-gtest_discover_tests(rtn_integration_tests DISCOVERY_TIMEOUT 30
+gtest_discover_tests(rtn_integration_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 30
                      PROPERTIES LABELS integration TIMEOUT 120)
