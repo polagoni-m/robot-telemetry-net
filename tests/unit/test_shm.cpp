@@ -2,6 +2,7 @@
 // fragmentation, limits, liveness, takeover and name cleanup.
 #include <gtest/gtest.h>
 #include <unistd.h>
+#include <algorithm>
 
 #include <atomic>
 #include <chrono>
