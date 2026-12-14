@@ -6,12 +6,14 @@
 
 #include <atomic>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "rtn/byte_order.hpp"
 #include "rtn/logfile.hpp"
 #include "rtn/pattern.hpp"
 #include "rtn/recorder.hpp"
@@ -217,6 +219,24 @@ TEST(LogFormat, GarbageAfterLastChunkIsReportedAsTruncation) {
   EXPECT_EQ(s.chunks_ok, 2U);
   EXPECT_TRUE(s.truncated);
   EXPECT_EQ(s.truncated_bytes, 100U);
+
+  // A trailer whose footer offset + length wraps around 2^64 to the file
+  // size must be rejected, not used to read outside the file.
+  bytes.resize(ends.back());
+  std::uint8_t tr[kTrailerSize] = {};
+  const std::uint64_t flen = 0x10000000;  // larger than the file
+  const std::uint64_t size = bytes.size() + kTrailerSize;
+  put_u64(tr, size - flen - kTrailerSize);  // off + flen + 32 == size (mod 2^64)
+  put_u32(tr + 8, static_cast<std::uint32_t>(flen));
+  std::memcpy(tr + 24, "RTNLEND1", 8);
+  bytes.insert(bytes.end(), tr, tr + kTrailerSize);
+  write_file(f, bytes.data(), bytes.size());
+  LogReader r2(f);
+  EXPECT_FALSE(r2.footer().has_value());
+  const ScanReport s2 = r2.scan();
+  EXPECT_FALSE(s2.footer_ok);
+  EXPECT_EQ(s2.chunks_ok, 2U);
+  EXPECT_TRUE(s2.truncated);
 }
 
 TEST(LogWriter, RotatesBySizeAndKeepsEveryFileValid) {

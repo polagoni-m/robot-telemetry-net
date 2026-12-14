@@ -449,7 +449,9 @@ std::optional<FooterIndex> LogReader::footer() const {
   if (std::memcmp(tr + 24, kTrailerMagic.data(), kTrailerMagic.size()) != 0) return std::nullopt;
   const std::uint64_t off = get_u64(tr);
   const std::uint32_t len = get_u32(tr + 8);
-  if (off < kFileHeaderSize || len < kFooterFixed || off + len + kTrailerSize != size_) return std::nullopt;
+  // Compare without adding untrusted values: off + len could wrap around 2^64.
+  const std::size_t body = size_ - kTrailerSize;
+  if (off < kFileHeaderSize || off > body || len < kFooterFixed || len != body - off) return std::nullopt;
   const std::uint8_t* f = data_ + off;
   if (get_u32(tr + 12) != crc32(f, len) || get_u32(f) != kFooterMagic) return std::nullopt;
   FooterIndex idx;
