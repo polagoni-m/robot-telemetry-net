@@ -33,8 +33,13 @@ jobs:
         run: cmake --build build -- -k 0 2>&1 | tee build.log; ! grep -q "warning:" build.log
       - name: Unit tests
         run: cd build && ctest -L unit --output-on-failure
-      - name: Integration tests (localhost)
+      - name: Integration tests (localhost, shared memory, recorder)
         run: cd build && ctest -L integration --output-on-failure --timeout 180
+      - name: Recorder kill -9 recovery (20 kills of rtn_recorder)
+        run: |
+          build/tools/rtn_recorder_crashtest --iters 20 --dir "$RUNNER_TEMP/crash" --min-ms 100 --max-ms 600
+      - name: Shared-memory names left behind
+        run: build/tools/rtn_shm ls && ! ls /dev/shm | grep -q '^rtnshm_'
 
   sanitizers:
     name: sanitizer (${{ matrix.sanitizer }})
