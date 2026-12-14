@@ -9,3 +9,13 @@ target_link_libraries(rtn_loadgen PRIVATE rtn)
 
 add_executable(rtn_shm rtn_shm.cpp)
 target_link_libraries(rtn_shm PRIVATE rtn)
+
+add_executable(rtn_recorder rtn_recorder.cpp)
+target_link_libraries(rtn_recorder PRIVATE rtn)
+
+add_executable(rtn_logtool rtn_logtool.cpp)
+target_link_libraries(rtn_logtool PRIVATE rtn)
+
+add_executable(rtn_recorder_crashtest recorder_crashtest.cpp)
+target_link_libraries(rtn_recorder_crashtest PRIVATE rtn)
+add_dependencies(rtn_recorder_crashtest rtn_recorder)  # execs it from the same directory

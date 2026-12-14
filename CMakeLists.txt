@@ -43,6 +43,8 @@ add_library(rtn
   src/udp.cpp
   src/stats.cpp
   src/shm.cpp
+  src/logfile.cpp
+  src/recorder.cpp
 )
 add_library(rtn::rtn ALIAS rtn)
 target_include_directories(rtn PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
