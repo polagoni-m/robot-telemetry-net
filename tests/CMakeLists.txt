@@ -10,6 +10,7 @@ add_executable(rtn_unit_tests
   unit/test_backoff.cpp
   unit/test_telemetry.cpp
   unit/test_stats.cpp
+  unit/test_shm.cpp
 )
 target_link_libraries(rtn_unit_tests PRIVATE rtn GTest::gtest_main)
 # PRE_TEST: list tests when ctest runs, not at build time, so sanitizer
@@ -23,6 +24,8 @@ add_executable(rtn_integration_tests
   integration/test_malformed.cpp
   integration/test_backpressure.cpp
   integration/test_udp.cpp
+  integration/test_shm_stress.cpp
+  integration/test_shm_process.cpp
 )
 target_link_libraries(rtn_integration_tests PRIVATE rtn GTest::gtest_main)
 gtest_discover_tests(rtn_integration_tests DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 30

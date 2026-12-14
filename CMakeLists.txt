@@ -42,10 +42,11 @@ add_library(rtn
   src/tcp_client.cpp
   src/udp.cpp
   src/stats.cpp
+  src/shm.cpp
 )
 add_library(rtn::rtn ALIAS rtn)
 target_include_directories(rtn PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(rtn PUBLIC Threads::Threads)
+target_link_libraries(rtn PUBLIC Threads::Threads rt)  # rt: shm_open on older glibc
 
 if(RTN_BUILD_TOOLS)
   add_subdirectory(tools)
