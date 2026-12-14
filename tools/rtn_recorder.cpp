@@ -34,10 +34,11 @@ void on_signal(int) {
 void usage() {
   std::puts(
       "rtn_recorder --dir DIR [--prefix rec] [--shm T1,T2] [--udp PORT] [--udp-bind 0.0.0.0]\n"
-      "  [--duration S (0 = until Ctrl-C)] [--chunk-kb 1024] [--chunk-ms 100] [--max-pending 16]\n"
+      "  [--duration S (0 = until Ctrl-C)] [--chunk-kb 1024] [--chunk-ms 100] [--max-pending 16] "
+      "[--backpressure]\n"
       "  [--rotate-mb 256] [--rotate-s 0] [--max-files 0]\n"
       "  [--fsync none|close|chunk|interval] [--fsync-ms 1000]\n"
-      "  [--wait futex|busypoll|hybrid] [--open-timeout-ms 5000] [--json PATH]\n"
+      "  [--wait futex|busypoll|hybrid (futex)] [--open-timeout-ms 5000] [--json PATH]\n"
       "Prints a JSON summary (records, MB/s, CPU) on exit.");
 }
 
@@ -63,7 +64,7 @@ double cpu_seconds(int who, double* user, double* sys) {
 
 int main(int argc, char** argv) {
   try {
-    const tools::Args a(argc, argv);
+    const tools::Args a(argc, argv, {"backpressure"});
     if (a.help()) {
       usage();
       return 0;
@@ -78,6 +79,7 @@ int main(int argc, char** argv) {
     cfg.chunk_bytes = static_cast<std::size_t>(a.num("chunk-kb", 1024)) * 1024;
     cfg.chunk_max_age_ns = static_cast<std::uint64_t>(a.num("chunk-ms", 100)) * std::uint64_t{1'000'000};
     cfg.max_pending_chunks = static_cast<std::size_t>(a.num("max-pending", 16));
+    cfg.backpressure = a.flag("backpressure");
     cfg.writer.chunk_target = static_cast<std::uint32_t>(cfg.chunk_bytes);
     cfg.writer.rotate_bytes = static_cast<std::uint64_t>(a.num("rotate-mb", 256)) << 20;
     cfg.writer.rotate_ns = static_cast<std::uint64_t>(a.real("rotate-s", 0) * 1e9);
@@ -87,7 +89,7 @@ int main(int argc, char** argv) {
     cfg.writer.fsync = *pol;
     cfg.writer.fsync_interval_ns =
         static_cast<std::uint64_t>(a.num("fsync-ms", 1000)) * std::uint64_t{1'000'000};
-    const std::string wait = a.str("wait", "hybrid");
+    const std::string wait = a.str("wait", "futex");
     shm::WaitConfig w;
     w.mode = wait == "futex" ? shm::WaitMode::Futex
                              : (wait == "busypoll" ? shm::WaitMode::BusyPoll : shm::WaitMode::Hybrid);

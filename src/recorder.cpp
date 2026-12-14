@@ -61,13 +61,17 @@ void Recorder::seal_locked() {
 
 void Recorder::record(std::uint16_t topic, std::uint64_t t_recv_ns, std::uint64_t t_pub_ns, std::uint64_t seq,
                       const std::uint8_t* data, std::uint32_t len) {
-  std::lock_guard<std::mutex> lk(mu_);
+  std::unique_lock<std::mutex> lk(mu_);
   if (stats_.failed || topic == 0 || topic > topics_.size()) {
     ++stats_.dropped;
     return;
   }
   if (cur_ && cur_->records_bytes() >= cfg_.chunk_bytes) {
-    if (pending_.size() >= cfg_.max_pending_chunks) {  // writer is behind: refuse, count
+    if (pending_.size() >= cfg_.max_pending_chunks && cfg_.backpressure && started_) {
+      space_cv_.wait(
+          lk, [this] { return pending_.size() < cfg_.max_pending_chunks || stats_.failed || stopping_; });
+    }
+    if (pending_.size() >= cfg_.max_pending_chunks || stats_.failed) {  // writer is behind: refuse, count
       ++stats_.dropped;
       return;
     }
@@ -106,6 +110,7 @@ void Recorder::writer_loop() {
     while (!pending_.empty()) {
       std::unique_ptr<ChunkBuilder> c = std::move(pending_.front());
       pending_.pop_front();
+      space_cv_.notify_all();
       lk.unlock();
       std::string err;
       try {
@@ -160,6 +165,7 @@ void Recorder::stop() {
     run_inline = !started_;  // never started: flush synchronously on this thread
     started_ = true;
     cv_.notify_one();
+    space_cv_.notify_all();
   }
   if (run_inline) {
     writer_loop();

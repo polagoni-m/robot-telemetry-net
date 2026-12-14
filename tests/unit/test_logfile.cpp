@@ -368,3 +368,27 @@ TEST(Recorder, AgeSealsSmallChunks) {
   EXPECT_TRUE(written);
   rec.stop();
 }
+
+TEST(Recorder, BackpressureWaitsInsteadOfDropping) {
+  for (const bool bp : {false, true}) {
+    TempDir d;
+    RecorderConfig rc;
+    rc.writer.dir = d.path();
+    rc.writer.fsync = FsyncPolicy::EveryChunk;  // a slow writer
+    rc.chunk_bytes = 1024;
+    rc.max_pending_chunks = 1;
+    rc.backpressure = bp;
+    Recorder rec(rc);
+    const auto id = rec.add_topic("fast", SourceKind::Other);
+    rec.start();
+    std::vector<std::uint8_t> buf(200);
+    for (std::uint64_t s = 0; s < 3000; ++s) rec.record(id, mono_ns(), 0, s, buf.data(), 200);
+    rec.stop();
+    const RecorderStats st = rec.stats();
+    EXPECT_EQ(st.records + st.dropped, 3000U);
+    if (bp) {
+      EXPECT_EQ(st.dropped, 0U);
+      EXPECT_EQ(st.writer.records, 3000U);
+    }
+  }
+}

@@ -5,8 +5,9 @@
 // Capture never touches the disk: a slow write or fsync delays only the
 // writer thread. Memory is bounded: at most max_pending_chunks sealed chunks
 // wait for the writer; beyond that new records are dropped and counted (never
-// silently). On a crash (kill -9) the records still in memory are lost: the
-// open chunk (bounded by chunk_bytes and chunk_max_age) plus any sealed
+// silently), or, with backpressure on, the capture thread waits for the writer
+// (an Spsc shm publisher then sees a full ring; UDP senders see kernel drops). On a crash (kill -9) the
+// records still in memory are lost: the open chunk (bounded by chunk_bytes and chunk_max_age) plus any sealed
 // chunks the writer had not written yet (normally none; see the stats).
 #pragma once
 
@@ -31,6 +32,7 @@ struct RecorderConfig {
   std::size_t chunk_bytes = 1U << 20;               // seal a chunk once its records reach this size
   std::uint64_t chunk_max_age_ns = 100'000'000ULL;  // ... or once its first record is this old
   std::size_t max_pending_chunks = 16;              // sealed chunks waiting for the writer
+  bool backpressure = false;                        // full: wait for the writer instead of dropping
 };
 
 struct RecorderStats {
@@ -75,6 +77,7 @@ class Recorder {
 
   mutable std::mutex mu_;
   std::condition_variable cv_;
+  std::condition_variable space_cv_;
   std::unique_ptr<ChunkBuilder> cur_;
   std::uint64_t cur_opened_ns_ = 0;
   std::deque<std::unique_ptr<ChunkBuilder>> pending_;
