@@ -4,6 +4,8 @@
 
 A C++17 networking library and tools for robot telemetry and commands, written directly on Linux POSIX sockets: a reliable **TCP command channel** (versioned length-prefixed framing, epoll server, backpressure, heartbeats, reconnect with backoff) and a **UDP telemetry stream** (fixed 64-byte packets, loss/reorder/duplicate accounting, multicast discovery). Benchmarked on loopback and tested under `tc netem` delay, loss, reordering and duplication.
 
+For processes on the same robot computer it adds a **shared-memory pub/sub transport** (lock-free `mmap` ring buffers with futex wake-ups, benchmarked against TCP, UDP and ROS 2) and an **on-robot data recorder** that writes chunked, CRC-protected log files and recovers every complete chunk after a `kill -9`.
+
 ![Demo: discovery, commands and UDP loss accounting under netem](docs/demo.gif)
 
 *A recorded session (`scripts/record_demo.sh --record`): robot and operator in two network namespaces joined by a veth pair with `netem delay 10ms loss 2%` on both ends. The client finds the server by multicast, sends 20 commands/s and counts UDP telemetry loss. Real output, rendered with asciinema + agg; nothing is simulated beyond the netem impairment.*
@@ -12,10 +14,10 @@ No Boost.Asio or other networking framework: the point is the socket-level detai
 
 | | |
 |---|---|
-| Library | `librtn`: framing, CRC-32, explicit big-endian serialization, epoll/eventfd/timerfd reactor, TCP server and reconnecting client, UDP publisher/receiver, sequence tracker, multicast discovery |
-| Tools | `telemetry_server` (simulated robot), `telemetry_client` (operator console), `rtn_loadgen` (N clients x M msgs/s, UDP packet rate, CRC throughput) |
-| Tests | GoogleTest unit + localhost integration tests, randomized framing tests, ASan/UBSan and TSan builds |
-| Experiments | loopback benchmarks and `tc netem` impairment runs, scripted, results committed under [`results/`](results/) |
+| Library | `librtn`: framing, CRC-32, explicit big-endian serialization, epoll/eventfd/timerfd reactor, TCP server and reconnecting client, UDP publisher/receiver, sequence tracker, multicast discovery, shared-memory publisher/subscriber, rtnlog writer/reader and recorder |
+| Tools | `telemetry_server` (simulated robot), `telemetry_client` (operator console), `rtn_loadgen` (N clients x M msgs/s, UDP packet rate, CRC throughput), `rtn_shm` (list/clean/pub/sub topics), `rtn_recorder`, `rtn_logtool` (info/topics/verify/export CSV), `rtn_ipc_bench` and `bench/ros2` (IPC benchmark), `rtn_recorder_crashtest` |
+| Tests | GoogleTest unit + localhost integration tests, randomized framing tests, multi-process shm and kill -9 tests, ASan/UBSan and TSan builds |
+| Experiments | loopback benchmarks, `tc netem` impairment runs, same-host IPC comparison (shm / TCP / UDP / ROS 2, with and without SCHED_FIFO), recorder throughput and 2 x 50 kill -9 recovery runs, scripted, results committed under [`results/`](results/) |
 
 
 ## Architecture
@@ -61,12 +63,18 @@ Source layout:
 ```
 include/rtn/   byte_order.hpp crc32.hpp frame.hpp messages.hpp telemetry.hpp seq.hpp backoff.hpp
                socket.hpp event_loop.hpp connection.hpp tcp_server.hpp tcp_client.hpp udp.hpp stats.hpp
+               shm.hpp (shared-memory transport) logfile.hpp (rtnlog format) recorder.hpp pattern.hpp
 src/           implementations
 tools/         telemetry_server.cpp telemetry_client.cpp loadgen.cpp
-tests/unit/    framing, byte order, CRC, fuzz, sequence tracker, backoff, telemetry, stats
+               rtn_shm.cpp rtn_recorder.cpp rtn_logtool.cpp ipc_bench.cpp recorder_crashtest.cpp
+bench/ros2/    the IPC benchmark over rclcpp (separate CMake project, needs ROS 2 Jazzy)
+tests/unit/    framing, byte order, CRC, fuzz, sequence tracker, backoff, telemetry, stats,
+               shm rings and liveness, rtnlog format and recovery, recorder
 tests/integration/  real sockets on 127.0.0.1: many clients, restart/reconnect, malformed input,
-                    backpressure, UDP stream, multicast discovery
-scripts/       check.sh, bench_loopback.sh, netem_experiments.sh, record_demo.sh, plot_bench.py, netem_summary.py
+                    backpressure, UDP stream, multicast discovery; shm stress, fork/kill -9,
+                    recorder kill -9 recovery
+scripts/       check.sh, bench_loopback.sh, netem_experiments.sh, record_demo.sh, plot_bench.py, netem_summary.py,
+               bench_ipc.sh, plot_ipc.py, bench_recorder.sh, plot_recorder.py
 docs/          demo.gif
 results/       every number in this README, plus plots and test logs
 ```
@@ -144,6 +152,81 @@ Serialization never casts buffers to structs: every field is written and read wi
 **UDP for telemetry, TCP for commands.** Telemetry is periodic and latest-value-wins: a retransmitted old pose is worth less than the next one, and on TCP one lost segment would stall all later samples (head-of-line blocking; see the RTO-sized command latencies under loss in the netem results). Commands must arrive once and in order, so they stay on TCP with an application-level ack. A burst of telemetry loss can never delay an e-stop. The receiver measures what the network did instead of hiding it: a 32-bit sequence number is unwrapped with serial-number arithmetic (RFC 1982) and a 4096-entry bitmap window separates late (reordered) packets from duplicates.
 
 
+## Shared-memory transport
+
+Processes on the same robot computer do not need the kernel's network stack to talk to each other. `rtn::shm` (`include/rtn/shm.hpp`, `src/shm.cpp`) is a publish/subscribe transport over POSIX shared memory with the same shape as the socket transports: a `ShmPublisher` with `publish()`, a `ShmSubscriber` with a blocking-with-timeout `receive()`, per-endpoint stats, and liveness that mirrors the TCP heartbeats.
+
+**Layout.** A topic is one shared-memory object `/rtnshm_<topic>` (`shm_open` + `ftruncate` + `mmap`, mode 0600). The creator fills in the geometry and publishes a magic number last (release store), so a subscriber that opens the object early waits instead of reading a half-initialised header.
+
+| Region | Contents | Written by |
+|---|---|---|
+| line 0 | magic, layout version, ring kind, slot count (power of two), slot size, offsets | creator, once |
+| line 1 | `write_pos`, next message seq, heartbeat timestamp, generation, publisher pid | publisher |
+| line 2 | "data" futex word + waiter count | publisher (word), subscribers (count) |
+| line 3 | `read_pos` (SPSC) | subscriber |
+| line 4 | "space" futex word + waiter count (SPSC publisher waiting on a full ring) | subscriber (word), publisher (count) |
+| subscriber table | one 64-byte entry per subscriber: pid, cursor, received, lost | each subscriber |
+| slots | 64-byte slot header (seqlock stamp, msg seq, publish time, lengths, fragment index/count) + payload | publisher |
+
+Every group that a different party writes sits on its own 64-byte cache line, so the publisher's stores never invalidate the line a subscriber spins on except when there is news (no false sharing between the producer and consumer indices). All shared fields are lock-free `std::atomic` (checked with `static_assert(is_always_lock_free)`), which is what makes them valid across processes.
+
+**Two ring kinds.**
+- **SPSC (reliable).** A Lamport queue: the publisher owns `write_pos`, the subscriber owns `read_pos`. The publisher copies the message into the slot with plain stores and then publishes `write_pos` (release); the subscriber loads `write_pos` (acquire), which makes the slot contents visible, copies them out and publishes `read_pos` (release) to hand the slot back. The publisher keeps a cached copy of `read_pos` and only touches the subscriber's cache line when its cached view says the ring is full. A full ring makes `publish()` wait (or return `Full` after the timeout), so nothing is lost. A restarted subscriber resumes at `read_pos`.
+- **Broadcast (multi-subscriber, lossy).** One publisher, up to `max_subscribers` subscribers, each with its own cursor. The publisher never waits for anyone: a robot's sensor publisher must not stall because a logger is slow. Each slot carries a seqlock stamp (`2*pos+1` while being written, `2*pos+2` when complete). A reader checks the stamp, copies, and checks it again; if the slot was overwritten in between it discards the copy and counts the message as lost. A subscriber that falls more than a ring behind jumps forward and the sequence gap is reported as `lost`, never delivered torn.
+
+**Large messages.** A message bigger than one slot is split over consecutive slots (fragment index/count in each slot header) and committed with a single store of `write_pos`, so a subscriber sees all of it or none of it. `slot_payload` chooses the fragment size; the benchmark compares one 64 KiB slot with 16 fragments of 4 KiB.
+
+**Memory ordering, precisely.**
+- SPSC payload: non-atomic `memcpy`, ordered by the release store / acquire load of the position. A ThreadSanitizer negative control (weakening those two to `relaxed`) makes TSan report the `memcpy` race immediately; with release/acquire it is clean.
+- Broadcast payload: the reader really does race with the writer (that is what a seqlock is), so a plain `memcpy` would be undefined behaviour. The payload is copied as 8-byte atomic words: the writer uses release stores after setting the odd stamp, the reader uses acquire loads between the two stamp checks (the fence-free seqlock formulation from Boehm, "Can seqlocks get along with programming language memory models?", 2012). On x86-64 these compile to plain `MOV`s; on ARM they cost real barriers.
+- Wake-up (below): `seq_cst` on the four operations that form a Dekker-style handshake, so that one of the two sides is guaranteed to see the other.
+
+**Wake-up strategy.** A subscriber with nothing to read either busy-polls (`pause` in the loop), sleeps on a futex, or spins for a configurable time and then sleeps (hybrid). The futex word lives in the shared mapping (no `FUTEX_PRIVATE_FLAG`, because the waiters are in other processes). The protocol avoids both lost wake-ups and useless system calls:
+
+```
+publisher:  write slot; write_pos.store(seq_cst); if (waiters.load(seq_cst) != 0) { word += 1; FUTEX_WAKE(word) }
+subscriber: waiters += 1 (seq_cst); v = word; if (write_pos == my_pos) FUTEX_WAIT(word, v, <=100 ms); waiters -= 1
+```
+
+In the single total order of the `seq_cst` operations, either the publisher sees the waiter and wakes it, or the subscriber sees the new `write_pos` and does not sleep; and `FUTEX_WAIT` returns at once if the word changed after `v` was read. When nobody sleeps, publishing costs no system call at all. Sleeps are capped at 100 ms so deadlines and liveness are re-checked; a stress test asserts that no round trip ever takes that long (a lost wake-up would show up as exactly that). `eventfd` was the alternative: it plugs into `epoll` (useful for a subscriber that also waits on sockets) but has to be passed between unrelated processes over a Unix socket (`SCM_RIGHTS`) and costs a `read`/`write` system call pair per wake-up; the futex needs nothing but the shared mapping.
+
+**Crash handling.** The control block holds the publisher's pid, a heartbeat timestamp (refreshed by every publish and by `heartbeat()`) and a generation counter. `publisher_state()` reports `Alive`, `Stale` (the pid exists but the heartbeat is old: a hung publisher), `Dead` (`kill(pid, 0)` says the process is gone) or `Closed` (clean shutdown). A new publisher may take over a topic whose publisher is dead or closed (same geometry required, compare-and-swap on the pid): it bumps the generation, keeps the ring and continues the message sequence, and subscribers see `generation_changes`. A publisher killed in the middle of writing never committed `write_pos`, so its half-written message is invisible (SPSC) or rejected by the stamp check (Broadcast); a fork + `kill -9` test checks that 20 times at random moments.
+
+**Names and cleanup.** Every name starts with `/rtnshm_`. The publisher unlinks the name on clean close (only if the name still refers to its own segment); attached subscribers keep their mapping. After a crash, the next publisher takes the topic over, or `rtn_shm clean` unlinks topics whose publisher is dead or closed and that have no live subscriber (`rtn_shm ls` lists them with pid, state, generation and subscriber count). Endpoints of the same topic inside one process share one mapping (looked up by device and inode), which also keeps ThreadSanitizer able to see the threads' accesses at the same addresses.
+
+## Recorder
+
+`rtn_recorder` is an on-robot logger: it subscribes to shared-memory topics and/or a UDP telemetry port and writes chunked, CRC-protected log files in this project's own format, **rtnlog** (`include/rtn/logfile.hpp`). It is not MCAP or rosbag; it borrows the general idea of self-describing chunks with an index.
+
+```
+FileHeader (64 B) | Chunk 0 | Chunk 1 | ... | Chunk N-1 | Footer | Trailer (32 B)
+Chunk = ChunkHeader (48 B) | records ... | chunk index (one entry per topic in this chunk)
+```
+
+All integers are big-endian (the same `byte_order.hpp` helpers as the wire protocol); every CRC is the same CRC-32 as the frame format.
+
+| Structure | Size | Fields |
+|---|---:|---|
+| File header | 64 B | magic `RTNLOG\0\1`, version, header size, file index (rotation counter), session id, created unix ns, created monotonic ns, chunk target, fsync policy, CRC-32 of bytes 0..59 |
+| Chunk header | 48 B | magic `CHNK`, chunk index, records length, index length, record count, topic count, first/last receive time, CRC-32 of the body (records + index), CRC-32 of header bytes 0..43 |
+| Record | 32 B + data | topic id, data length, receive time (recorder monotonic ns), source time (shm publish time or UDP `t_send`), source sequence number, data |
+| Chunk index entry | 32 B + name | topic id, source kind (shm/udp), name length, record count, offset of the first record, first/last time, topic name |
+| Footer (clean close only) | 40 B + entries | magic `FIDX`, chunk count, topic count, total records, time range, then per chunk {offset, size, records, time range} and per topic {id, kind, count, time range, name} |
+| Trailer | 32 B | footer offset, footer length, footer CRC-32, magic `RTNLEND1` (last 8 bytes of the file) |
+
+**Crash-safety design.**
+- The file is append-only and every chunk goes out in one `writev`. Only the header and complete chunks are needed to read a file: the footer is an index for fast lookup, not a requirement.
+- Every chunk is self-describing: its own index names each topic it contains, so recovery needs neither the footer nor any earlier chunk.
+- A writer killed at any point leaves a valid prefix of complete chunks, at most one torn chunk at the end (its header length or body CRC does not check out: reported as truncation, never returned) and no footer. A corrupt chunk in the middle is skipped by its length if its header CRC is intact; if the header itself is damaged, the reader scans forward for the next `CHNK` magic whose header CRC verifies.
+- The unit tests truncate a file at **every byte offset** and check that exactly the complete chunks come back, and flip bytes in chunk bodies and headers.
+- What a crash can lose is what was still in memory: the chunk being filled (bounded by `--chunk-kb` and `--chunk-ms`, whichever comes first), plus any sealed chunks the writer had not written yet (normally none; `max_pending` in the summary shows the worst backlog). A process crash (`kill -9`) does not lose data that reached `write()`, because it is in the page cache; fsync is about power loss and kernel crashes.
+
+**Threads and back-pressure.** Each source has a capture thread (shm `receive()` or UDP `recv()`) that appends to an in-memory chunk under a mutex; a writer thread seals full or aged chunks, computes the CRCs, writes, fsyncs and rotates, so a slow disk or a long `fdatasync` never blocks capture. At most `--max-pending` sealed chunks wait for the writer; beyond that, records are dropped and counted, or with `--backpressure` the capture thread waits (an SPSC publisher then sees a full ring; this is what the throughput benchmark uses).
+
+**Rotation and fsync.** Files rotate by size (`--rotate-mb`) and/or time (`--rotate-s`), named `<prefix>_<session>_<index>.rtnlog`; `--max-files` keeps only the newest N. fsync policies: `none` (rely on kernel writeback), `close` (`fdatasync` when a file is closed, the default), `chunk` (`fdatasync` after every chunk), `interval` (at most every `--fsync-ms`). With any policy other than `none` the directory is fsynced after a new file is created, so the file's name survives a power cut too.
+
+**Reader CLI.** `rtn_logtool info|topics|verify|export|seqcheck` lists topics, counts and time ranges (using the footer when present, scanning otherwise), verifies every CRC (exit 3 for a truncated file, 2 for corruption), exports one topic to CSV (UDP telemetry samples are decoded into x, y, yaw, ...), and checks sequence continuity and payload patterns.
+
 ## How to run
 
 Requirements: Linux (epoll, timerfd, eventfd, signalfd), CMake >= 3.16, a C++17 compiler, GoogleTest (`libgtest-dev`), Ninja (optional). The scripts also use `taskset`, `python3` + `matplotlib` for plots, and `iproute2` + passwordless `sudo` for the netem runs. Developed on Ubuntu 24.04 (WSL2) with GCC 13; CI also builds with Clang.
@@ -172,7 +255,24 @@ build/tools/rtn_loadgen --mode udp --batch 32 --duration 3
 scripts/bench_loopback.sh          # about 11 minutes; results/bench/*.csv, summary.md, plots
 scripts/netem_experiments.sh       # about 5 minutes, needs sudo; results/netem/*, plots
 scripts/record_demo.sh             # the session in docs/demo.gif (--record re-renders it)
+scripts/bench_ipc.sh               # about 25 minutes per repetition (3 by default); results/ipc/
+scripts/bench_recorder.sh          # about 6 minutes; results/recorder/
+
+# shared memory: a publisher, a subscriber, and the topic table
+build/tools/rtn_shm sub --topic demo --count 10000 &
+build/tools/rtn_shm pub --topic demo --size 256 --rate 1000 --count 10000 --subs-timeout-ms 2000
+build/tools/rtn_shm ls                     # pid, state (alive/stale/dead/closed), generation, subscribers
+build/tools/rtn_shm clean                  # unlink topics whose publisher is dead or closed
+
+# record shm topics and UDP telemetry, then inspect the log
+build/tools/rtn_recorder --dir logs --shm demo --udp 47200 --rotate-mb 256 --fsync interval --duration 10
+build/tools/rtn_logtool topics logs/*.rtnlog
+build/tools/rtn_logtool verify logs/*.rtnlog          # exit 3 = truncated tail, 2 = corruption
+build/tools/rtn_logtool export logs --topic udp:47200 --out telemetry.csv
+build/tools/rtn_recorder_crashtest --iters 20 --dir /tmp/crash   # kill -9 the recorder 20 times
 ```
+
+The ROS 2 benchmark is a separate CMake project so the library does not depend on ROS: `source /opt/ros/jazzy/setup.bash && cmake -S bench/ros2 -B build-ros2 && cmake --build build-ros2` (`bench_ipc.sh` does this itself and uses `ROS_DOMAIN_ID=73`). The SCHED_FIFO runs need `RLIMIT_RTPRIO`; the script raises it for its own shell with `sudo prlimit` and records whether `chrt -f` works.
 
 The netem and demo scripts create namespaces `rtn-srv`/`rtn-cli`, veths `rtnv0`/`rtnv1` and the subnet 10.77.0.0/24 by default; `NETEM_PREFIX`, `NETEM_SUBNET`, `NETEM_PORT`, `NETEM_MCAST_PORT` and `NETEM_OUT` change them, so a second copy can run beside the first.
 
@@ -182,9 +282,12 @@ Every tool prints `--help`. Ctrl-C on the server performs the graceful shutdown 
 
 | Suite | What it covers |
 |---|---|
-| `tests/unit` (47 tests) | frame layout and round trip at 0 B to 1 MiB; reassembly fed **one byte at a time**; many frames per read; rejection of bad magic, version, type, reserved bits, oversize length (before buffering) and CRC; CRC-32 check values and every single-bit flip; big-endian and float encoding, bounds-checked reader; sequence arithmetic and tracker across the **2^32 wrap**, reorder, duplicates, window sliding and a randomized ground-truth comparison; backoff schedule, cap, reset, jitter bounds and seeding; telemetry packet layout and corruption; percentile math |
+| `tests/unit` (76 tests: 47 networking, 16 shm, 13 rtnlog/recorder) | frame layout and round trip at 0 B to 1 MiB; reassembly fed **one byte at a time**; many frames per read; rejection of bad magic, version, type, reserved bits, oversize length (before buffering) and CRC; CRC-32 check values and every single-bit flip; big-endian and float encoding, bounds-checked reader; sequence arithmetic and tracker across the **2^32 wrap**, reorder, duplicates, window sliding and a randomized ground-truth comparison; backoff schedule, cap, reset, jitter bounds and seeding; telemetry packet layout and corruption; percentile math |
 | `tests/unit/test_frame_fuzz.cpp` | randomized framing: random payloads with random read splits always reassemble; a random bit flip anywhere is never delivered as a valid frame; random garbage never crashes or grows buffers without bound (fixed seeds; `RTN_FUZZ_ITERS` runs longer) |
 | `tests/integration` (26 tests, real sockets on 127.0.0.1) | handshake, echo, command ack, heartbeats; 64 concurrent clients x 50 requests; idle-timeout of a silent client; handshake and sequence-gap enforcement; a 900 KiB echo through a 64 KiB send buffer (partial writes counted); graceful shutdown with BYE; **server restart with client auto-reconnect** (single client and 20 clients); backoff instead of spinning; heartbeat timeout against a hung server; **malformed input** (HTTP text, bad CRC, 512 MiB length claim, truncated frame, 100 connections of random abuse) without crashing and while still serving a good client; **backpressure** (server stops reading a non-reading client, other clients unaffected, nothing lost); a slow reader stays connected through long read pauses; a **half-closed client** still gets all 150 replies; broadcast overload drop; client-side queue limit and oversize-payload refusal; UDP stream on loopback; server-to-client telemetry subscription; multicast discovery |
+| `tests/unit/test_shm.cpp` (16 tests) | name and geometry validation; SPSC round trips at many sizes including fragmented messages; a full ring reports `Full` and recovers; a message larger than the ring is `TooLarge`; one subscriber per SPSC topic; a restarted subscriber resumes without loss; a slow Broadcast subscriber is overrun and counts the loss; independent Broadcast subscribers with fragments; a late subscriber starts at the next message; timeouts in every wait mode; a futex sleeper is woken by publish; alive/stale/closed states; a second live publisher is refused and a closed one taken over; listing, stale-topic removal and unlink on close |
+| `tests/unit/test_logfile.cpp` (13 tests) | file header CRC; rtnlog round trip with footer; **truncation at every byte offset** returns exactly the complete chunks and flags the tail; a corrupt chunk body is skipped and a corrupt chunk header resynchronises on the next valid `CHNK`; garbage after the last chunk is reported as truncation; rotation by size (every file valid) and by time with `max_files`; missing log directories are created; fsync after every chunk; recorder threads keep per-topic order; age seals small chunks; back-pressure waits instead of dropping |
+| `tests/integration` (37 tests: 26 networking, 11 shm/recorder) | the networking tests above, plus: **multi-threaded stress** of SPSC in all three wait modes and of Broadcast with several subscribers, every message checked for sequence and payload CRC (`RTN_STRESS_MSGS` runs longer); futex ping-pong that fails if any wake-up is lost; publisher and subscriber in **separate processes** (fork), including 20 `kill -9` of the publisher at random moments; recorder `kill -9` recovery against a real `rtn_recorder` process (`RTN_CRASH_ITERS`); UDP telemetry recorded end to end |
 
 Logs of the last local runs: [`results/tests/`](results/tests/).
 
@@ -295,9 +398,113 @@ What the table shows:
 
 Notes: the server's 500 Hz timer coalesces missed expirations instead of bursting to catch up, so slightly fewer samples than nominal were sent in some scenarios (`udp_expected` is 7,460 to 7,500 for 7,500 nominal; the `*_server.json` files have the sender's counts). Sequence numbers are assigned per sent packet, so this does not appear as loss. One-way delay uses `CLOCK_MONOTONIC` on both ends, which is valid here only because both namespaces share one kernel. The namespace, veth and address names in `results/netem/raw/` (`rtv-*`, 10.78.0.0/24) come from the environment overrides used for that run.
 
+### Same-host IPC: shared memory vs TCP, UDP and ROS 2 ([`results/ipc/summary.md`](results/ipc/summary.md))
+
+`scripts/bench_ipc.sh` runs `rtn_ipc_bench` (two forked processes) for every transport and size, without and with real-time scheduling, three times; the tables are the **median of the 3 repetitions** (`results/ipc/ipc.csv` has every run, `summary.md` every percentile and the p99.9 spread). Latency is the **round trip** A -> B -> A with one message in flight, 1 s warm-up then 3 s of samples (up to 2 million). Throughput is a one-way stream counted at the receiver, 0.5 s warm-up then 2 s. CRC is off on every path, so only the transport is compared. "RT" means both processes at `SCHED_FIFO` priority 80 with `mlockall`, pinned to CPUs 4 and 6 (different physical cores). SCHED_FIFO does work for this user inside WSL2 once `RLIMIT_RTPRIO` is raised (`chrt -f 80` check recorded in `machine_rep*.txt`; `sched_rt_runtime_us` is 950000/1000000), but the VM's virtual CPUs are themselves ordinary threads scheduled by Windows, so this is not real-time behaviour. Other work (PX4/Gazebo, a Zephyr simulation) ran on the laptop throughout: 1-minute load average between 2.46 and 12.32 across the three repetitions, recorded in `results/ipc/machine_rep1.txt` to `machine_rep3.txt`.
+
+Round-trip latency p50 / p99 / p99.9 in microseconds, SCHED_OTHER, not pinned:
+
+| Transport | 64 B | 1 KiB | 16 KiB | 64 KiB |
+|---|---:|---:|---:|---:|
+| shm SPSC, busy-poll | 0.20 / 0.46 / 7.57 | 0.32 / 0.68 / 8.96 | 3.60 / 7.40 / 35.2 | 11.2 / 28.2 / 102 |
+| shm SPSC, futex wake | 49.1 / 83.4 / 440 | 51.4 / 90.0 / 458 | 54.3 / 87.8 / 441 | 61.0 / 110 / 562 |
+| shm SPSC, futex, 16 x 4 KiB fragments | | | | 62.0 / 110 / 573 |
+| UDP loopback | 67.9 / 111 / 649 | 64.2 / 112 / 578 | 79.3 / 130 / 675 | n/a (> 65,507 B) |
+| TCP loopback | 76.1 / 122 / 672 | 72.5 / 123 / 671 | 81.2 / 129 / 695 | 97.9 / 174 / 865 |
+| ROS 2 rclcpp, Fast DDS defaults | 209 / 344 / 1,508 | 209 / 364 / 1,536 | 218 / 340 / 1,537 | 240 / 453 / 1,604 |
+
+Same, SCHED_FIFO 80 + pinned:
+
+| Transport | 64 B | 1 KiB | 16 KiB | 64 KiB |
+|---|---:|---:|---:|---:|
+| shm SPSC, busy-poll | 0.21 / 0.51 / 8.73 | 0.32 / 0.57 / 7.21 | 3.59 / 6.96 / 32.3 | 11.2 / 26.3 / 95.1 |
+| shm SPSC, futex wake | 46.1 / 80.2 / 395 | 45.6 / 84.9 / 420 | 51.0 / 82.9 / 456 | 57.3 / 98.5 / 517 |
+| shm SPSC, futex, 16 x 4 KiB fragments | | | | 60.4 / 105 / 535 |
+| UDP loopback | 60.1 / 112 / 578 | 64.2 / 114 / 567 | 75.9 / 136 / 674 | n/a |
+| TCP loopback | 68.3 / 120 / 608 | 68.3 / 121 / 598 | 77.2 / 153 / 680 | 101 / 200 / 862 |
+| ROS 2 rclcpp, Fast DDS defaults | 115 / 214 / 999 | 117 / 232 / 1,013 | 134 / 217 / 1,035 | 183 / 364 / 1,478 |
+
+![IPC latency](results/ipc/ipc_latency.png)
+
+Throughput, messages/s (payload MB/s), SCHED_OTHER, not pinned:
+
+| Transport | 64 B | 1 KiB | 16 KiB | 64 KiB |
+|---|---:|---:|---:|---:|
+| shm SPSC, busy-poll | 11.98 M (766) | 9.26 M (9,487) | 1.95 M (31,979) | 567.2 k (37,173) |
+| shm SPSC, futex wake | 8.09 M (518) | 4.84 M (4,954) | 1.81 M (29,713) | 460.6 k (30,183) |
+| shm SPSC, futex, 16 x 4 KiB fragments | | | | 441.3 k (28,920) |
+| UDP loopback | 147.3 k (9) | 152.2 k (156) | 82.4 k (1,351) | n/a |
+| TCP loopback | 535.6 k (34) | 516.9 k (529) | 96.7 k (1,584) | 26.0 k (1,705) |
+| ROS 2 rclcpp, Fast DDS defaults (received; % not delivered) | 34.7 k (2), 66.3% | 35.2 k (36), 68.2% | 33.3 k (545), 34.9% | 22.5 k (1,474), 5.9% |
+
+Same, SCHED_FIFO 80 + pinned:
+
+| Transport | 64 B | 1 KiB | 16 KiB | 64 KiB |
+|---|---:|---:|---:|---:|
+| shm SPSC, busy-poll | 12.13 M (776) | 8.87 M (9,080) | 1.49 M (24,455) | 561.0 k (36,765) |
+| shm SPSC, futex wake | 7.39 M (473) | 6.65 M (6,809) | 1.51 M (24,781) | 481.2 k (31,536) |
+| shm SPSC, futex, 16 x 4 KiB fragments | | | | 453.4 k (29,712) |
+| UDP loopback | 139.0 k (9) | 131.6 k (135) | 86.1 k (1,411) | n/a |
+| TCP loopback | 530.6 k (34) | 149.2 k (153) | 99.3 k (1,628) | 27.5 k (1,802) |
+| ROS 2 rclcpp, Fast DDS defaults (received; % not delivered) | 53.2 k (3), 90.0% | 65.5 k (67), 87.8% | 168.9 k (2,767), 30.0% | 0 (see below) |
+
+![IPC throughput](results/ipc/ipc_throughput.png)
+
+What the tables show:
+- **Busy-polling shared memory is two orders of magnitude below everything else**: a 64 B round trip in 0.20 us at the median against 49 us with a futex wake-up, 68 us for UDP, 76 us for TCP and 209 us for ROS 2. The cost of a busy-poll subscriber is a whole core spinning per waiting thread.
+- **With a futex the wake-up is the latency.** The shm futex RTT (two wake-ups) is about 50 us at every size up to 16 KiB, so it is mostly the cost of waking a sleeping thread in this VM, not of moving data; it still beats UDP and TCP by 13 to 37 us because no socket stack is involved, and it costs no CPU while idle. The futex is also cheap when nobody sleeps: the publisher only calls `FUTEX_WAKE` if a waiter announced itself, so futex-mode throughput stays in the millions of messages per second.
+- **Fragmenting 64 KiB into 16 x 4 KiB slots costs about 1 us** of round trip (62.0 vs 61.0 us), so slot size can be chosen for memory use rather than for the largest message.
+- **The shm throughput at 16 and 64 KiB (24 to 37 GB/s) is cache-resident.** The streaming ring (2 MiB of slots at these sizes) fits in the L3 cache and the receiver only copies each message once; it is not DRAM bandwidth and would not survive a receiver that does real work on the data.
+- **RT scheduling barely moves the medians** in this VM (busy-poll unchanged, futex 3 to 6 us better), and the tails do not consistently improve. For ROS 2 it roughly halves latency (209 -> 115 us at 64 B), presumably because pinning keeps Fast DDS's threads on warm caches; this is inferred, not profiled.
+- **ROS 2 with default settings drops most of a flood** (`QoS(10)` keep-last, reliable): the publisher outruns the executor and old samples are overwritten in the history, so the "received" rate is the subscriber's limit. At 64 KiB with SCHED_FIFO and pinning, all three repetitions delivered **zero** messages in 2 s. A follow-up check (`results/ipc/ros2_64k_fifo_check.txt`, one run each) delivered 25,050 msg/s pinned without FIFO, 21,207 msg/s with FIFO unpinned and 20,769 msg/s with neither: a FIFO publisher spinning on one pinned CPU starves Fast DDS's own threads, which inherit both the priority and the affinity. That is a real hazard of naive RT configuration, not a measurement of DDS.
+- **Not tested:** Fast DDS data-sharing and loaned messages. Both need a bounded (fixed-size) message type; `std_msgs/UInt8MultiArray` is unbounded, so they cannot apply, and a custom bounded message package was out of scope. The ROS 2 numbers are therefore default Fast DDS over its shared-memory transport with serialization, not its zero-copy path.
+
+### Recorder ([`results/recorder/summary.md`](results/recorder/summary.md))
+
+`scripts/bench_recorder.sh`: `rtn_shm pub` floods an SPSC topic, `rtn_recorder` (futex wait, `--backpressure`, 1 MiB chunks, 64 MB rotation keeping 4 files) records it for 3 s, and `rtn_logtool verify` checks every output file. Medians of 3 repetitions (`recorder_throughput.csv` has every run); recorder CPU is user + system time of the recorder process over its wall time (100% = one core). Load average 3.54 at the start and 3.41 at the end, with a Zephyr simulation and a Python job using about 1.5 cores (`results/recorder/machine.txt`). "ext4" is the WSL2 Linux filesystem, which lives inside a VHDX virtual-disk file on the laptop's NTFS SSD; "tmpfs" is `/dev/shm`.
+
+| Target | Record size | Publish rate | fsync | msgs/s | payload MB/s (min..max) | recorder CPU | fsync avg / max | dropped |
+|---|---:|---:|---|---:|---:|---:|---:|---:|
+| ext4 | 64 B | max | none | 1,796,542 | 115.0 (104..130) | 115% | - | 0 |
+| ext4 | 64 B | max | interval (100 ms) | 2,054,925 | 131.5 (130..133) | 120% | 46.9 / 55.8 ms | 0 |
+| ext4 | 64 B | max | every chunk | 1,753,647 | 112.2 (106..115) | 83% | 3.8 / 14.2 ms | 0 |
+| tmpfs | 64 B | max | none | 1,849,601 | 118.4 (118..130) | 116% | - | 0 |
+| ext4 | 1 KiB | max | none | 215,932 | 221.1 (218..222) | 100% | - | 0 |
+| ext4 | 1 KiB | max | interval (100 ms) | 231,532 | 237.1 (220..268) | 95% | 48.1 / 59.4 ms | 0 |
+| ext4 | 1 KiB | max | every chunk | 163,669 | 167.6 (157..171) | 55% | 3.4 / 47.4 ms | 0 |
+| tmpfs | 1 KiB | max | none | 208,590 | 213.6 (213..222) | 100% | - | 0 |
+| ext4 | 16 KiB | max | none | 18,414 | 301.7 (301..304) | 95% | - | 0 |
+| ext4 | 16 KiB | max | interval (100 ms) | 18,285 | 299.6 (286..306) | 86% | 52.3 / 295.4 ms | 0 |
+| ext4 | 16 KiB | max | every chunk | 10,375 | 170.0 (160..174) | 52% | 3.5 / 49.5 ms | 0 |
+| tmpfs | 16 KiB | max | none | 18,363 | 300.9 (295..320) | 99% | - | 0 |
+| ext4 | 1 KiB | 10,000/s | interval (100 ms) | 9,986 | 10.2 | 13% | 18.4 / 27.9 ms | 0 |
+| ext4 | 64 B | 100,000/s | interval (100 ms) | 99,854 | 6.4 | 29% | 16.8 / 22.6 ms | 0 |
+
+![Recorder throughput](results/recorder/recorder_throughput.png)
+
+Every output file of every run verified (all chunk CRCs, footer present and matching). tmpfs is no faster than ext4 without fsync, so the recorder, not the disk, is the limit at full rate: one capture thread copying into the chunk plus a writer thread computing two byte-wise CRC-32s per chunk, about one core in total (inferred from the CPU column and the tmpfs comparison, not profiled). A per-chunk `fdatasync` is what costs throughput (16 KiB: 300 -> 170 MB/s), because the writer waits for the virtual disk on every 1 MiB chunk. At realistic rates the cost is small: 10,000 records/s of 1 KiB takes 13% of one core.
+
+### Recorder crash recovery: 2 x 50 kills ([`results/recorder/summary.md`](results/recorder/summary.md))
+
+`rtn_recorder_crashtest` starts a real `rtn_recorder` process (64 KiB chunks, 50 ms maximum chunk age, 2 MB rotation), publishes 200 B messages at 20,000 msg/s on a reliable SPSC topic, sends `SIGKILL` at a random moment between 200 and 1,500 ms, then scans every file the recorder left. "Taken from the ring" is the publisher's sequence minus what was still unread in the ring, so the difference to "recovered" is exactly what died inside the recorder. 50 kills per fsync policy, seed 7 (`crash_fsync_none.csv`, `crash_fsync_chunk.csv`).
+
+| | fsync none | fsync every chunk |
+|---|---:|---:|
+| kills where every complete chunk was recovered, with no hole, no bad chunk and every payload byte correct | **50 / 50** | **50 / 50** |
+| files scanned / of which closed cleanly by rotation | 123 / 73 | 122 / 72 |
+| newest file ending in a torn chunk (reported as truncation) | 0 / 50 | 0 / 50 |
+| messages recovered / taken from the ring | 853,245 / 860,260 | 848,717 / 860,260 |
+| lost per kill, median / max | 148 / 281 messages (7.4 / 14.1 ms of data) | 150 / 3,882 messages (7.5 / 194.1 ms) |
+| kills where the loss fit within one chunk (283 messages) | 50 / 50 | 48 / 50 |
+| corrupt chunks / sequence gaps / payload mismatches | 0 / 0 / 0 | 0 / 0 / 0 |
+
+![Crash loss](results/recorder/recorder_crash_loss.png)
+
+The loss is always a tail: nothing before the last written chunk is ever missing. With `fsync none` it was never more than the one chunk being filled. With `fsync chunk`, two kills lost more (up to 3,882 messages, 194 ms): a slow `fdatasync` held the writer while sealed chunks queued in memory, so the real bound is "the open chunk plus whatever is queued for the writer" (at most `--max-pending` chunks). No torn chunk appeared on disk in these runs because each chunk goes out in one `writev` of about 64 KiB to the page cache, and `SIGKILL` does not interrupt a write already in the kernel; the torn-tail path is covered by the unit tests, which cut a file at every byte offset. A process kill is not a power cut: data in the page cache survives a `kill -9`, so this experiment tests the format and the recovery code, not the fsync policy (see Limits).
+
 ### Tests and static analysis
 
-`results/tests/ctest_default.txt`, `ctest_asan.txt` and `ctest_tsan.txt`: 73 of 73 tests (47 unit, 26 integration) pass in the default, AddressSanitizer + UndefinedBehaviorSanitizer, and ThreadSanitizer builds. `clang-tidy` (bugprone, performance and concurrency checks, warnings as errors), `cppcheck` and `clang-format --dry-run --Werror` are clean; CI runs all of them with GCC and Clang. The CI netem job runs a short 2-scenario version of the experiment on the GitHub runner; if the runner cannot create namespaces or load `sch_netem`, the script prints `SKIP: ...` and the job passes without numbers. The committed netem results come only from the local runs described above.
+`results/tests/ctest_default.txt`, `ctest_asan.txt` and `ctest_tsan.txt`: 113 of 113 tests (76 unit, 37 integration) pass in the default, AddressSanitizer + UndefinedBehaviorSanitizer, and ThreadSanitizer builds. `clang-tidy` (bugprone, performance and concurrency checks, warnings as errors), `cppcheck` and `clang-format --dry-run --Werror` are clean; CI runs all of them with GCC and Clang, plus 20 recorder kills (`rtn_recorder_crashtest --iters 20`) and a check that no `/dev/shm/rtnshm_*` name is left behind. `results/tests/tsan_shm_stress_long.txt` is a longer ThreadSanitizer run of the shm stress tests (2 million messages per test). The CI netem job runs a short 2-scenario version of the experiment on the GitHub runner; if the runner cannot create namespaces or load `sch_netem`, the script prints `SKIP: ...` and the job passes without numbers. The committed netem results come only from the local runs described above.
 
 
 ## Limits (read before quoting any number)
@@ -309,6 +516,11 @@ Notes: the server's 500 Hz timer coalesces missed expirations instead of burstin
 - **Telemetry has no congestion response** and a fixed rate; under sustained loss it keeps sending, which is fine on a LAN and unfriendly on a shared WAN.
 - **Housekeeping is O(clients) per 10 ms tick** (idle and heartbeat checks scan every session). Fine for thousands of clients, not for 100k; a timer wheel would fix it.
 - **Out of file descriptors** (`EMFILE` on accept) is only logged; with level-triggered epoll the listener stays readable and the loop busy-polls until an fd frees up. The usual fix is a reserved spare fd to accept-and-close.
+- **WSL2 on a shared laptop is not a real-time system.** SCHED_FIFO and pinning are honoured by the Linux guest, but its virtual CPUs are scheduled by Windows alongside everything else on the laptop (other simulation jobs ran during every benchmark), so tails up to milliseconds appear in every configuration (`max us` in `results/ipc/summary.md`). The IPC and recorder numbers are medians of 3 repetitions with the load recorded next to them, not a characterisation of an RTOS or of robot hardware.
+- **IPC latency is a round trip**, not one-way, and the shm busy-poll figures assume a dedicated spinning core per subscriber. Shared-memory throughput at large sizes is measured with a cache-resident ring and a receiver that only copies.
+- **The ROS 2 comparison uses default settings**: rclcpp, Fast DDS defaults, `QoS(10)`, `std_msgs/UInt8MultiArray`, single-threaded executor. Data-sharing / loaned messages (zero-copy) were not tested because they need a bounded message type; a tuned DDS configuration would be faster.
+- **The recorder is not a production logger.** No compression, no schema or message-definition storage, no encryption, a single writer thread, byte-wise CRC-32 (the throughput limit), and a format of this project's own (not MCAP, not rosbag).
+- **Crash tests are process crashes.** `kill -9` leaves the page cache intact, so the 2 x 50 kills test the file format and recovery, not durability across power loss. Durability depends on `fdatasync` reaching stable storage, and inside WSL2 ext4 sits in a VHDX file on NTFS, whose flush behaviour is Windows' and was not verified. The fsync latencies above are those of this virtual disk, not of an SSD on a robot computer.
 - The open-loop load generator delays (never skips) sends when its window is full, and measures latency from the actual send time, so it partly hides queueing delay (coordinated omission). The `late sends` column counts sends that ran more than 1 ms behind schedule.
 
 ## Next steps
@@ -316,6 +528,8 @@ Notes: the server's 500 Hz timer coalesces missed expirations instead of burstin
 - **TLS** on the command channel (OpenSSL in non-blocking mode; `SSL_ERROR_WANT_READ/WRITE` changes the epoll interest logic) with mutual authentication between robot and operator.
 - **QUIC** (for example via msquic or quiche): independent streams remove TCP head-of-line blocking, datagrams could carry telemetry on the same connection, and connection migration helps robots that roam between access points.
 - **ROS 2 bridge**: an `rclcpp` node that forwards `/cmd_vel` as COMMAND frames and republishes telemetry as `nav_msgs/Odometry`, to compare against DDS over the same netem profiles.
+- Shared memory: a bounded message type for a ROS 2 zero-copy (loaned message) comparison, an `eventfd` wake-up option for subscribers that also wait on sockets in an epoll loop, and an MPMC ring.
+- Recorder: slicing-by-8 or hardware CRC, `O_DIRECT` / `io_uring` writes, compression per chunk, and power-loss testing on real hardware.
 - Multi-threaded server with `SO_REUSEPORT` (one loop per core), slicing-by-8 or hardware-assisted CRC, `io_uring`, measurements on real NICs and Wi-Fi.
 
 ## License
