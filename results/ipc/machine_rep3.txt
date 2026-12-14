@@ -1,0 +1,25 @@
+date: 2026-12-13T22:55:57-05:00
+kernel: 6.18.58.1-microsoft-standard-WSL2
+cpu: model name	: AMD Ryzen 5 8645HS w/ Radeon 760M Graphics
+cpus: 12  (SMT siblings of cpu0: 0-1)
+mem: 15 GiB
+environment: WSL2 (Hyper-V VM on a Windows laptop shared with other work)
+compiler: c++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+ros: jazzy rmw=default (rmw_fastrtps_cpp) ROS_DOMAIN_ID=73
+sched_rt_runtime_us/period_us: 950000/1000000
+SCHED_FIFO: ok: chrt -f 80 works for the benchmark user (RLIMIT_RTPRIO=99)
+rt runs: SCHED_FIFO priority 80, mlockall, process A on CPU 4, process B on CPU 6; non-rt runs: SCHED_OTHER, not pinned
+latency: 1s warm-up + 3s (max 2M samples); throughput: 0.5s warm-up + 2s
+load average at start: 7.73 6.07 4.24
+machine CPU busy at start (1 s sample): 11%
+top CPU consumers at start:
+  %CPU COMMAND
+  85.6 zephyr.exe
+  14.0 python
+   0.5 bash
+   0.2 ros2
+   0.1 run_experiments
+   0.1 containerd
+   0.0 systemd-udevd
+load average at end: 9.04 7.18 5.17
+machine CPU busy at end (1 s sample): 1%

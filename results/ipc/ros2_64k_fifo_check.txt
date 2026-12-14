@@ -1,0 +1,9 @@
+# Why ROS 2 64 KiB throughput delivered 0 messages under SCHED_FIFO + pinning (one run each, 2026-12-13T23:01:45-05:00, load 6.61 6.75 5.07)
+## options: --cpu-a 4 --cpu-b 6 --rt-prio 80
+throughput ros2 size=65536 rt=80(ok=1) cpus=4,6: 0 msgs in 0.00 s, 0 msg/s, 0.0 MB/s, lost=0
+## options: --cpu-a 4 --cpu-b 6
+throughput ros2 size=65536 rt=0(ok=0) cpus=4,6: 50101 msgs in 2.00 s, 25050 msg/s, 1641.7 MB/s, lost=4694
+## options: --rt-prio 80
+throughput ros2 size=65536 rt=80(ok=1) cpus=-1,-1: 42413 msgs in 2.00 s, 21207 msg/s, 1389.8 MB/s, lost=7532
+## options: none
+throughput ros2 size=65536 rt=0(ok=0) cpus=-1,-1: 41538 msgs in 2.00 s, 20769 msg/s, 1361.1 MB/s, lost=3411
