@@ -255,7 +255,7 @@ build/tools/rtn_loadgen --mode udp --batch 32 --duration 3
 scripts/bench_loopback.sh          # about 11 minutes; results/bench/*.csv, summary.md, plots
 scripts/netem_experiments.sh       # about 5 minutes, needs sudo; results/netem/*, plots
 scripts/record_demo.sh             # the session in docs/demo.gif (--record re-renders it)
-scripts/bench_ipc.sh               # about 25 minutes per repetition (3 by default); results/ipc/
+scripts/bench_ipc.sh               # about 6 minutes per repetition (3 by default); results/ipc/
 scripts/bench_recorder.sh          # about 6 minutes; results/recorder/
 
 # shared memory: a publisher, a subscriber, and the topic table
@@ -409,7 +409,7 @@ Round-trip latency p50 / p99 / p99.9 in microseconds, SCHED_OTHER, not pinned:
 | shm SPSC, busy-poll | 0.20 / 0.46 / 7.57 | 0.32 / 0.68 / 8.96 | 3.60 / 7.40 / 35.2 | 11.2 / 28.2 / 102 |
 | shm SPSC, futex wake | 49.1 / 83.4 / 440 | 51.4 / 90.0 / 458 | 54.3 / 87.8 / 441 | 61.0 / 110 / 562 |
 | shm SPSC, futex, 16 x 4 KiB fragments | | | | 62.0 / 110 / 573 |
-| UDP loopback | 67.9 / 111 / 649 | 64.2 / 112 / 578 | 79.3 / 130 / 675 | n/a (> 65,507 B) |
+| UDP loopback | 67.9 / 111 / 649 | 64.2 / 112 / 578 | 79.3 / 130 / 675 | n/a (exceeds one datagram) |
 | TCP loopback | 76.1 / 122 / 672 | 72.5 / 123 / 671 | 81.2 / 129 / 695 | 97.9 / 174 / 865 |
 | ROS 2 rclcpp, Fast DDS defaults | 209 / 344 / 1,508 | 209 / 364 / 1,536 | 218 / 340 / 1,537 | 240 / 453 / 1,604 |
 
