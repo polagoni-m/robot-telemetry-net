@@ -10,6 +10,9 @@ target_link_libraries(rtn_loadgen PRIVATE rtn)
 add_executable(rtn_shm rtn_shm.cpp)
 target_link_libraries(rtn_shm PRIVATE rtn)
 
+add_executable(rtn_ipc_bench ipc_bench.cpp)
+target_link_libraries(rtn_ipc_bench PRIVATE rtn)
+
 add_executable(rtn_recorder rtn_recorder.cpp)
 target_link_libraries(rtn_recorder PRIVATE rtn)
 
