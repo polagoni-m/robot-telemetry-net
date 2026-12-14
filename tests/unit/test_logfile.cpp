@@ -297,6 +297,29 @@ TEST(LogWriter, FsyncEveryChunk) {
   EXPECT_EQ(w.stats().fsyncs, 4U);  // + footer
 }
 
+TEST(LogWriter, CreatesMissingDirectories) {
+  TempDir d;
+  const std::string sub = d.path() + "/a/b";
+  {
+    WriterConfig wc;
+    wc.dir = sub;
+    wc.fsync = FsyncPolicy::None;
+    LogWriter w(wc, 4);
+    ChunkBuilder cb;
+    std::uint8_t b[8] = {};
+    cb.add(kImu, 1, 0, 0, b, 8);
+    w.write_chunk(cb);
+    w.close();
+  }
+  const auto files = list_log_files(sub);
+  ASSERT_EQ(files.size(), 1U);
+  LogReader r(files[0]);
+  EXPECT_EQ(r.scan().records, 1U);
+  ::unlink(files[0].c_str());
+  ::rmdir(sub.c_str());
+  ::rmdir((d.path() + "/a").c_str());
+}
+
 TEST(Recorder, ThreadsRecordEverythingInOrderPerTopic) {
   TempDir d;
   RecorderConfig rc;

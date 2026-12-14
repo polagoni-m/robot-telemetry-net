@@ -48,6 +48,15 @@ void fsync_dir(const std::string& dir) {
   }
 }
 
+// mkdir -p: create every missing component of dir.
+void make_dirs(const std::string& dir) {
+  for (std::size_t i = 1; i <= dir.size(); ++i) {
+    if (i != dir.size() && dir[i] != '/') continue;
+    const std::string part = dir.substr(0, i);
+    if (::mkdir(part.c_str(), 0755) != 0 && errno != EEXIST) throw_errno("mkdir " + part);
+  }
+}
+
 void put_index_entry(std::vector<std::uint8_t>& out, const TopicDef& def, std::uint32_t count,
                      std::uint32_t first_offset, std::uint64_t t_first, std::uint64_t t_last) {
   const std::size_t at = out.size();
@@ -227,6 +236,7 @@ void LogWriter::open_next() {
   char name[96];
   std::snprintf(name, sizeof name, "_%016llx_%06u.rtnlog", static_cast<unsigned long long>(session_id_),
                 file_index_);
+  if (file_index_ == 0) make_dirs(cfg_.dir);
   path_ = cfg_.dir + "/" + cfg_.prefix + name;
   fd_ = ::open(path_.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
   if (fd_ < 0) throw_errno("open " + path_);
