@@ -16,6 +16,7 @@ No Boost.Asio or other networking framework: the point is the socket-level detai
 | Tools | `telemetry_server` (simulated robot), `telemetry_client` (operator console), `rtn_loadgen` (N clients x M msgs/s, UDP packet rate, CRC throughput) |
 | Tests | GoogleTest unit + localhost integration tests, randomized framing tests, ASan/UBSan and TSan builds |
 | Experiments | loopback benchmarks and `tc netem` impairment runs, scripted, results committed under [`results/`](results/) |
+| VLAN lab | Linux-bridge VLAN switches, 802.1Q trunks, router-on-a-stick and fault drills in rootless namespaces ([section](#vlan--software-switch-lab)) |
 
 
 ## Architecture
@@ -66,8 +67,10 @@ tools/         telemetry_server.cpp telemetry_client.cpp loadgen.cpp
 tests/unit/    framing, byte order, CRC, fuzz, sequence tracker, backoff, telemetry, stats
 tests/integration/  real sockets on 127.0.0.1: many clients, restart/reconnect, malformed input,
                     backpressure, UDP stream, multicast discovery
-scripts/       check.sh, bench_loopback.sh, netem_experiments.sh, record_demo.sh, plot_bench.py, netem_summary.py
-docs/          demo.gif
+scripts/       check.sh, bench_loopback.sh, netem_experiments.sh, record_demo.sh, plot_bench.py, netem_summary.py,
+               vlan_lab.sh
+lab/vlan/      VLAN / software switch lab: topology, rootless namespace wrapper, capture tools, pytest suite
+docs/          demo.gif, vlan_lab_runbook.md
 results/       every number in this README, plus plots and test logs
 ```
 
@@ -299,6 +302,88 @@ Notes: the server's 500 Hz timer coalesces missed expirations instead of burstin
 
 `results/tests/ctest_default.txt`, `ctest_asan.txt` and `ctest_tsan.txt`: 73 of 73 tests (47 unit, 26 integration) pass in the default, AddressSanitizer + UndefinedBehaviorSanitizer, and ThreadSanitizer builds. `clang-tidy` (bugprone, performance and concurrency checks, warnings as errors), `cppcheck` and `clang-format --dry-run --Werror` are clean; CI runs all of them with GCC and Clang. The CI netem job runs a short 2-scenario version of the experiment on the GitHub runner; if the runner cannot create namespaces or load `sch_netem`, the script prints `SKIP: ...` and the job passes without numbers. The committed netem results come only from the local runs described above.
 
+
+## VLAN / software switch lab
+
+**Software only — Linux bridge in network namespaces; no hardware switch.** A two-switch VLAN network built from Linux bridges with `vlan_filtering 1`, veth pairs and network namespaces, inside an unprivileged user namespace (`unshare --user --map-root-user --net --mount`): no sudo, nothing changed on the host, everything gone when the command exits. It is used to practise and test IP configuration, 802.1Q tagging, inter-VLAN routing and fault-finding, and to run this repository's tools across VLANs.
+
+```
+   VLAN 10 / 20 / 30 access ports (untagged, PVID = VLAN)
+ h10a h20a h30a                                   h10b h20b h30b
+   |    |    |                                     |    |    |
+ +-------------+   trunk: 10, 20, 30 tagged     +-------------+
+ |  sw1 (br0)  |--------------------------------|  sw2 (br0)  |
+ +-------------+   tr-sw2 <-> tr-sw1            +-------------+
+        | trunk: 10, 20 tagged (tr-r1)
+ +-------------+
+ |  r1  eth0   |  router-on-a-stick: eth0.10 10.10.0.1/24, eth0.20 10.20.0.1/24
+ +-------------+  VLAN 30 (10.30.0.0/24) has no sub-interface: closed L2 segment
+
+ VLAN 10 10.10.0.0/24: h10a .11, h10b .12   VLAN 20 10.20.0.0/24: h20a .11, h20b .12
+```
+
+```bash
+scripts/vlan_lab.sh test       # pytest suite: builds the topology per test, ~1 min
+scripts/vlan_lab.sh measure    # regenerates results/vlan/ (~4 min, builds build-release first)
+scripts/vlan_lab.sh shell      # interactive: ip netns exec sw1 bridge vlan show, ...
+```
+
+| File | What it is |
+|---|---|
+| [`lab/vlan/topology.sh`](lab/vlan/topology.sh) | the topology as plain `ip`/`bridge` commands (`up`, `down`, `status`) |
+| [`lab/vlan/labns.sh`](lab/vlan/labns.sh) | runs a command in a private user + network + mount namespace (tmpfs `/run` so `ip netns` works rootless) |
+| [`lab/vlan/netdiag.py`](lab/vlan/netdiag.py) | stdlib tools: AF_PACKET capture to pcap (restores the VLAN tag from `PACKET_AUXDATA` like libpcap), pcap decoder, ARP probe / duplicate address detection, DHCP probe, DNS query |
+| [`lab/vlan/tests/`](lab/vlan/tests/) | 15 lab tests: switch config, connectivity policy, tags in captures, TTL, multicast scope, 5 fault drills, 3 DHCP/DNS tests |
+| [`docs/vlan_lab_runbook.md`](docs/vlan_lab_runbook.md) | verification checklist and fault-finding runbook (symptom, commands, evidence, fix) |
+| [`results/vlan/`](results/vlan/) | matrix, pcaps, latency/throughput, fault evidence from the last local run |
+
+### What was measured ([`results/vlan/`](results/vlan/), local run, WSL2, rootless mode)
+
+**Connectivity matrix** ([`connectivity_matrix.md`](results/vlan/connectivity_matrix.md)): 42 source/destination pairs (6 hosts x 5 other hosts + 2 gateways), 5 pings each; all 42 matched the intended policy (same VLAN reachable, 10 <-> 20 routed, VLAN 30 isolated). From VLAN 10 to VLAN 30, r1 answers *Destination Net Unreachable* (it has no route), and a routed reply arrives with `ttl=63` against `ttl=64` within a VLAN.
+
+**802.1Q on the wire** ([`pcaps/`](results/vlan/pcaps/), decoded in [`pcaps/README.md`](results/vlan/pcaps/README.md); the test suite asserts the same properties on every run):
+
+| Capture point | Frames | Tagged | VLAN IDs | Largest frame |
+|---|---:|---:|---|---:|
+| sw1 trunk to sw2 | 19 | 19 | 10, 20, 30 | 1518 B |
+| sw1 trunk to r1 | 14 | 14 | 10, 20 | 1518 B |
+| sw1 access port h10a | 10 | 0 | untagged | 1514 B |
+| sw2 access port h20b | 10 | 0 | untagged | 1514 B |
+
+The same 1500-byte IP packet is a 1514-byte frame on the access port and 1518 bytes on the trunk: the 4-byte 802.1Q tag (frame sizes without FCS). On the r1 trunk the routed echo request appears twice, once tagged 10 with TTL 64 (in from h10a) and once tagged 20 with TTL 63 (out to VLAN 20): router-on-a-stick hairpinning through one port.
+
+**Latency and throughput per path** ([`perf_summary.md`](results/vlan/perf_summary.md), median of 3 runs, server `telemetry_server` in h10a; ping 500 x 2 ms; TCP ping-pong 64 B and bulk 4 clients x 16 KiB x 16 in flight for 5 s after 1 s warm-up; UDP telemetry 500 Hz for 5 s):
+
+| Path | ping p50 / p99 | TCP ping-pong p50 / p99 | TCP bulk | UDP one-way p50 / p99 | UDP loss |
+|---|---:|---:|---:|---:|---:|
+| same VLAN 10, across the sw2-sw1 trunk (h10b) | 0.078 / 0.240 ms | 0.116 / 0.391 ms | 192.2 MB/s | 0.129 / 0.477 ms | 0% |
+| VLAN 20 -> 10 routed by r1, same switch (h20a) | 0.053 / 0.190 ms | 0.095 / 0.241 ms | 221.8 MB/s | 0.107 / 0.254 ms | 0% |
+| VLAN 20 -> 10 routed, across the trunk and r1 (h20b) | 0.029 / 0.125 ms | 0.093 / 0.234 ms | 234.1 MB/s | 0.076 / 0.185 ms | 0% |
+
+These are veth + Linux bridge + namespace forwarding costs inside a VM, not switch numbers, and **the routing hop did not show up as a measurable penalty here**: the same-VLAN path, measured first, came out slowest, while the load average was 3.2 at the start of the run (other workloads on the laptop; [`conditions.txt`](results/vlan/conditions.txt)). Differences between the three paths are within the run-to-run spread of this machine ([`perf_runs.csv`](results/vlan/perf_runs.csv)); the useful result is that all three paths carry the telemetry stream without loss at sub-millisecond latency.
+
+**Fault drills** ([`faults.md`](results/vlan/faults.md) has the verbatim output; procedures in the [runbook](docs/vlan_lab_runbook.md)):
+
+| Fault | Symptom measured | Evidence that pins it down | Fix verified |
+|---|---|---|---|
+| Wrong PVID (h10b port in VLAN 20) | h10b: 0/3 replies to its own subnet and its gateway | `bridge vlan show` = 20 PVID; `bridge fdb` learns h10b's MAC in VLAN 20; trunk capture shows its ARP tagged 20 | yes |
+| VLAN 20 missing on one trunk end | VLAN 20 h20a <-> h20b 0/3, VLAN 10 across the same trunk 3/3 | trunk ends disagree in `bridge vlan show`; capture: VLAN 20 leaves sw1, nothing in VLAN 20 comes back | yes |
+| Router sub-interface eth0.20 down | h10a -> h20a fails with *Destination Net Unreachable* from 10.10.0.1; h20a <-> h20b still 3/3 | `ip -br link`: eth0.20 DOWN; `ip route`: no 10.20.0.0/24 | yes |
+| MTU 9000 on h10a + its port, 1500 elsewhere | inside VLAN 10, DF pings up to 1476 B payload pass, 1477 B and above get no reply and **no error**; via r1, 1473 B triggers *Frag needed (mtu = 1500)* | `ip -br link` / `ip link` MTUs; `ip route get` shows cached `mtu 1500` | yes |
+| Duplicate IP (h10b set to 10.10.0.11) | r1's ARP entry for 10.10.0.11 flips between the two MACs depending on which host last talked to it | ARP probe from r1 gets replies from 2 MACs; DAD probe (sender 0.0.0.0) from h10a gets a reply | yes |
+| DHCP scope exhausted | not run locally: dnsmasq is not installed here | covered by `test_dhcp_scope_exhausted`, which runs in CI | CI only |
+
+Recovery after each fix was immediate (first reply within 0.01 s) except one case: after re-adding VLAN 20 to the trunk, h20b's first routed reply took 1.13 s, because its ARP entry for the gateway had been left `FAILED` by the outage and is only retried on the next attempt.
+
+The 1476-byte limit is a Linux detail worth knowing: bridge and veth forwarding accept frames up to MTU + 14 + 4 bytes (room for one VLAN tag), so a 1504-byte IP packet still crosses a 1500-MTU port, and only larger ones are dropped silently.
+
+**Multicast discovery stays inside its VLAN** (`test_multicast_discovery_stays_inside_its_vlan`): `telemetry_client --discover` finds the robot from the same VLAN but not from VLAN 20, because r1 does not forward multicast; unicast `--host 10.10.0.11` from VLAN 20 works. A fleet split across VLANs needs a multicast router/IGMP proxy or a configured server address.
+
+**DHCP and DNS**: `test_dhcp_dns.py` runs dnsmasq on the router sub-interfaces (one scope, gateway and DNS per VLAN, a `robots.lab` zone, a one-address pool for the exhaustion drill). dnsmasq is not installed on the development machine and the lab never installs packages, so these 3 tests were skipped locally; the CI job installs `dnsmasq-base` and requires them to pass. No DHCP numbers are reported here.
+
+Local test run: 12 passed, 3 skipped (DHCP/DNS, no dnsmasq). The CI job `vlan-lab` (ubuntu-24.04) runs the suite including DHCP/DNS and a quick measurement; it uses the rootless path, and only if the runner blocks unprivileged user namespaces falls back to `sudo unshare --net --mount` (CI only, logged).
+
+Limits of the lab: one kernel, no switch ASIC, no PHYs or cabling faults, no STP/LACP/LLDP, no QinQ or voice VLANs; the Linux bridge forwards in software, so none of the numbers above describe a physical switch.
 
 ## Limits (read before quoting any number)
 
