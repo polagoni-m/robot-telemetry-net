@@ -70,7 +70,8 @@ Each drill is automated in [`lab/vlan/tests/test_faults.py`](../lab/vlan/tests/t
 - **Symptom:** new devices in one VLAN get no address (no OFFER at all); devices with a lease and other VLANs are fine.
 - **Diagnose:** `netdiag.py dhcp-probe -i eth0` from an affected host (no offer); the server log has `no address available`; count the leases against the pool size.
 - **Fix:** enlarge the pool, shorten the lease time, or remove stale leases/reservations.
-- Requires dnsmasq; not run on machines without it (see [Limits](#limits)).
+- Requires dnsmasq (installed, or an unpacked binary named by `RTN_DNSMASQ`); skipped where neither exists (see [Limits](#limits)).
+- Lab note: dnsmasq pings a candidate address before offering it, which delays the OFFER by about 3 s; a client with a short timeout then sees "no OFFER" although the pool is fine. The lab starts dnsmasq with `--no-ping`.
 
 ### MTU mismatch
 - **Symptom:** small packets work, ping works, but large transfers stall inside the VLAN; through the router the sender is told the path MTU.
@@ -86,4 +87,4 @@ Each drill is automated in [`lab/vlan/tests/test_faults.py`](../lab/vlan/tests/t
 
 - Software only: Linux bridges in network namespaces on one kernel. No switch ASIC, no PHYs, no STP/LACP, no real cabling faults (duplex, CRC errors, optics).
 - Latency and throughput numbers measure veth + bridge + namespace forwarding in a VM; they say nothing about a real switch.
-- The DHCP/DNS part needs `dnsmasq`; the lab never installs packages, so it is skipped where dnsmasq is absent.
+- The DHCP/DNS part needs `dnsmasq`; the lab never installs packages, so it is skipped where dnsmasq is absent. Without root: `apt-get download dnsmasq-base && dpkg -x dnsmasq-base_*.deb .tools/dnsmasq`, then set `RTN_DNSMASQ=$PWD/.tools/dnsmasq/usr/sbin/dnsmasq`.

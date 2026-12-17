@@ -335,7 +335,7 @@ scripts/vlan_lab.sh shell      # interactive: ip netns exec sw1 bridge vlan show
 | [`lab/vlan/netdiag.py`](lab/vlan/netdiag.py) | stdlib tools: AF_PACKET capture to pcap (restores the VLAN tag from `PACKET_AUXDATA` like libpcap), pcap decoder, ARP probe / duplicate address detection, DHCP probe, DNS query |
 | [`lab/vlan/tests/`](lab/vlan/tests/) | 15 lab tests: switch config, connectivity policy, tags in captures, TTL, multicast scope, 5 fault drills, 3 DHCP/DNS tests |
 | [`docs/vlan_lab_runbook.md`](docs/vlan_lab_runbook.md) | verification checklist and fault-finding runbook (symptom, commands, evidence, fix) |
-| [`results/vlan/`](results/vlan/) | matrix, pcaps, latency/throughput, fault evidence from the last local run |
+| [`results/vlan/`](results/vlan/) | matrix, pcaps, latency/throughput, fault evidence, DHCP/DNS results from the last local run |
 
 ### What was measured ([`results/vlan/`](results/vlan/), local run, WSL2, rootless mode)
 
@@ -356,11 +356,11 @@ The same 1500-byte IP packet is a 1514-byte frame on the access port and 1518 by
 
 | Path | ping p50 / p99 | TCP ping-pong p50 / p99 | TCP bulk | UDP one-way p50 / p99 | UDP loss |
 |---|---:|---:|---:|---:|---:|
-| same VLAN 10, across the sw2-sw1 trunk (h10b) | 0.078 / 0.240 ms | 0.116 / 0.391 ms | 192.2 MB/s | 0.129 / 0.477 ms | 0% |
-| VLAN 20 -> 10 routed by r1, same switch (h20a) | 0.053 / 0.190 ms | 0.095 / 0.241 ms | 221.8 MB/s | 0.107 / 0.254 ms | 0% |
-| VLAN 20 -> 10 routed, across the trunk and r1 (h20b) | 0.029 / 0.125 ms | 0.093 / 0.234 ms | 234.1 MB/s | 0.076 / 0.185 ms | 0% |
+| same VLAN 10, across the sw2-sw1 trunk (h10b) | 0.048 / 0.173 ms | 0.103 / 0.258 ms | 196.1 MB/s | 0.103 / 0.544 ms | 0% |
+| VLAN 20 -> 10 routed by r1, same switch (h20a) | 0.048 / 0.149 ms | 0.111 / 0.328 ms | 199.4 MB/s | 0.104 / 0.335 ms | 0% |
+| VLAN 20 -> 10 routed, across the trunk and r1 (h20b) | 0.056 / 0.145 ms | 0.109 / 0.290 ms | 202.6 MB/s | 0.115 / 0.318 ms | 0% |
 
-These are veth + Linux bridge + namespace forwarding costs inside a VM, not switch numbers, and **the routing hop did not show up as a measurable penalty here**: the same-VLAN path, measured first, came out slowest, while the load average was 3.2 at the start of the run (other workloads on the laptop; [`conditions.txt`](results/vlan/conditions.txt)). Differences between the three paths are within the run-to-run spread of this machine ([`perf_runs.csv`](results/vlan/perf_runs.csv)); the useful result is that all three paths carry the telemetry stream without loss at sub-millisecond latency.
+These are veth + Linux bridge + namespace forwarding costs inside a VM, not switch numbers, and **the routing hop did not show up as a measurable penalty here**: the medians of the three paths are within 0.01 ms of each other for ping and TCP ping-pong and within 4% for TCP bulk, less than the run-to-run spread of this machine (TCP bulk 172-205 MB/s over the 9 runs in [`perf_runs.csv`](results/vlan/perf_runs.csv); load average 3.3 at the start of the run with other workloads on the laptop, [`conditions.txt`](results/vlan/conditions.txt)). An earlier run on the same machine ranked the paths differently; the useful result is that all three paths carry the telemetry stream without loss at sub-millisecond latency.
 
 **Fault drills** ([`faults.md`](results/vlan/faults.md) has the verbatim output; procedures in the [runbook](docs/vlan_lab_runbook.md)):
 
@@ -371,17 +371,17 @@ These are veth + Linux bridge + namespace forwarding costs inside a VM, not swit
 | Router sub-interface eth0.20 down | h10a -> h20a fails with *Destination Net Unreachable* from 10.10.0.1; h20a <-> h20b still 3/3 | `ip -br link`: eth0.20 DOWN; `ip route`: no 10.20.0.0/24 | yes |
 | MTU 9000 on h10a + its port, 1500 elsewhere | inside VLAN 10, DF pings up to 1476 B payload pass, 1477 B and above get no reply and **no error**; via r1, 1473 B triggers *Frag needed (mtu = 1500)* | `ip -br link` / `ip link` MTUs; `ip route get` shows cached `mtu 1500` | yes |
 | Duplicate IP (h10b set to 10.10.0.11) | r1's ARP entry for 10.10.0.11 flips between the two MACs depending on which host last talked to it | ARP probe from r1 gets replies from 2 MACs; DAD probe (sender 0.0.0.0) from h10a gets a reply | yes |
-| DHCP scope exhausted | not run locally: dnsmasq is not installed here | covered by `test_dhcp_scope_exhausted`, which runs in CI | CI only |
+| DHCP scope exhausted (VLAN 20 pool of one address) | first client gets 10.20.0.100; the second gets no OFFER at all | dnsmasq log: `DHCPDISCOVER(eth0.20) ... no address available`; VLAN 10 still leases | no fix applied (drill ends at diagnosis) |
 
-Recovery after each fix was immediate (first reply within 0.01 s) except one case: after re-adding VLAN 20 to the trunk, h20b's first routed reply took 1.13 s, because its ARP entry for the gateway had been left `FAILED` by the outage and is only retried on the next attempt.
+Recovery after each fix was immediate (first reply within 0.01 s) except one case: after re-adding VLAN 20 to the trunk, h20b's first routed reply took 1.09 s, because its ARP entry for the gateway had been left `FAILED` by the outage and is only retried on the next attempt.
 
 The 1476-byte limit is a Linux detail worth knowing: bridge and veth forwarding accept frames up to MTU + 14 + 4 bytes (room for one VLAN tag), so a 1504-byte IP packet still crosses a 1500-MTU port, and only larger ones are dropped silently.
 
 **Multicast discovery stays inside its VLAN** (`test_multicast_discovery_stays_inside_its_vlan`): `telemetry_client --discover` finds the robot from the same VLAN but not from VLAN 20, because r1 does not forward multicast; unicast `--host 10.10.0.11` from VLAN 20 works. A fleet split across VLANs needs a multicast router/IGMP proxy or a configured server address.
 
-**DHCP and DNS**: `test_dhcp_dns.py` runs dnsmasq on the router sub-interfaces (one scope, gateway and DNS per VLAN, a `robots.lab` zone, a one-address pool for the exhaustion drill). dnsmasq is not installed on the development machine and the lab never installs packages, so these 3 tests were skipped locally; the CI job installs `dnsmasq-base` and requires them to pass. No DHCP numbers are reported here.
+**DHCP and DNS** ([`dhcp_dns.md`](results/vlan/dhcp_dns.md)): dnsmasq on the router sub-interfaces serves one scope, gateway and DNS server per VLAN and a `robots.lab` zone. h10b and h20b (on sw2, so every exchange crosses the trunk) each completed DISCOVER/OFFER/REQUEST/ACK and got an address from their own VLAN's pool (10.10.0.114, 10.20.0.148) with that VLAN's gateway and DNS server and a 1 h lease; both names resolve from VLAN 10 and VLAN 20, and an unknown name returns NXDOMAIN (rcode 3) instead of timing out. dnsmasq is not installed on the development machine and the lab installs nothing, so locally it ran an unpacked copy: `apt-get download dnsmasq-base && dpkg -x dnsmasq-base_*.deb .tools/dnsmasq`, then `RTN_DNSMASQ=$PWD/.tools/dnsmasq/usr/sbin/dnsmasq scripts/vlan_lab.sh test` (no root needed; `.tools/` is git-ignored). Functional results only: no DHCP timing is reported.
 
-Local test run: 12 passed, 3 skipped (DHCP/DNS, no dnsmasq). The CI job `vlan-lab` (ubuntu-24.04) runs the suite including DHCP/DNS and a quick measurement; it uses the rootless path, and only if the runner blocks unprivileged user namespaces falls back to `sudo unshare --net --mount` (CI only, logged).
+Local test run: 15 passed (3 consecutive runs, including the 3 DHCP/DNS tests with the unpacked dnsmasq). The CI job `vlan-lab` (ubuntu-24.04) installs `dnsmasq-base`, requires the DHCP/DNS tests to pass and runs a quick measurement. It tries the rootless path first; Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor by default, so on a GitHub runner the job will most likely use the fallback `sudo unshare --net --mount` (CI only; the log line `labns: ... -> sudo unshare` shows which path ran).
 
 Limits of the lab: one kernel, no switch ASIC, no PHYs or cabling faults, no STP/LACP/LLDP, no QinQ or voice VLANs; the Linux bridge forwards in software, so none of the numbers above describe a physical switch.
 
