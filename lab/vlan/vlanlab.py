@@ -247,13 +247,20 @@ def arp_probe(ns: str, iface: str, ip: str, dad: bool = False) -> list[dict]:
 
 # ------------------------------------------------------------------ DHCP + DNS
 # dnsmasq is only used if it is already installed (the CI job installs
-# dnsmasq-base); the lab never installs anything itself.
+# dnsmasq-base) or RTN_DNSMASQ names a dnsmasq binary (for example one
+# unpacked with "apt-get download dnsmasq-base && dpkg -x ..."); the lab
+# never installs anything itself.
 
 DNS_RECORDS = {"robot-01.robots.lab": "10.10.0.11", "console.robots.lab": "10.20.0.11"}
 
 
 def dnsmasq_path() -> str | None:
     from shutil import which
+    override = os.environ.get("RTN_DNSMASQ")
+    if override:
+        if not os.access(override, os.X_OK):
+            raise FileNotFoundError(f"RTN_DNSMASQ={override} is not an executable")
+        return override
     return which("dnsmasq") or (which("dnsmasq", path="/usr/sbin:/sbin"))
 
 
@@ -268,6 +275,10 @@ def start_dnsmasq(vlan20_pool: tuple[str, str] = ("10.20.0.100", "10.20.0.149"),
         "--bind-interfaces", "--interface=eth0.10", "--interface=eth0.20",
         "--user=root", "--group=root", "--pid-file", "--dhcp-leasefile=/run/dnsmasq-lab.leases",
         "--log-facility=-", "--log-dhcp", "--log-queries", "--dhcp-authoritative",
+        # By default dnsmasq pings a candidate address before offering it and
+        # answers the DISCOVER about 3 s later, after a 3 s client timeout.
+        # The lab pools are empty by construction, so skip the check.
+        "--no-ping",
         "--local=/robots.lab/", "--domain=robots.lab",
         "--dhcp-range=set:v10,10.10.0.100,10.10.0.149,255.255.255.0,1h",
         f"--dhcp-range=set:v20,{vlan20_pool[0]},{vlan20_pool[1]},255.255.255.0,1h",

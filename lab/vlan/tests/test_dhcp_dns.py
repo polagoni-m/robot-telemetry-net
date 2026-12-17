@@ -39,7 +39,7 @@ def test_each_vlan_gets_its_own_scope_gateway_and_dns(dnsmasq):
     dnsmasq()
     for host, vlan in (("h10b", 10), ("h20b", 20)):
         res = vlanlab.dhcp_probe(host)
-        ack = res["ack"]
+        ack = res.get("ack")
         assert ack and ack["type"] == "ACK", res
         assert ack["yiaddr"].startswith(f"10.{vlan}.0.1")      # .100-.149 pool
         assert ack["router"] == f"10.{vlan}.0.1"
@@ -64,9 +64,9 @@ def test_dns_names_resolve_from_both_vlans(dnsmasq):
 def test_dhcp_scope_exhausted(dnsmasq):
     dnsmasq(vlan20_pool=("10.20.0.100", "10.20.0.100"))           # a pool of one address
     first = vlanlab.dhcp_probe("h20a")
-    assert first["ack"] and first["ack"]["yiaddr"] == "10.20.0.100"
+    assert first.get("ack") and first["ack"]["yiaddr"] == "10.20.0.100", first
     second = vlanlab.dhcp_probe("h20b", timeout=3)
     assert second["offer"] is None                                  # symptom: no OFFER at all
     log = open("/run/dnsmasq-lab.log").read()
     assert "no address available" in log                           # evidence: server log
-    assert vlanlab.dhcp_probe("h10b")["ack"]                        # other VLANs unaffected
+    assert vlanlab.dhcp_probe("h10b").get("ack")                    # other VLANs unaffected
