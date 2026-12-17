@@ -3,7 +3,7 @@ kernel: 6.18.58.1-microsoft-standard-WSL2
 cpu: model name	: AMD Ryzen 5 8645HS w/ Radeon 760M Graphics
 cpus: 12, mem: 15 GiB
 environment: WSL2 (Hyper-V VM on a Windows laptop shared with other work)
-disk target: /home/mayank/rtn-recbench on /dev/sdd ext4 (ext4 inside the WSL2 virtual disk, a VHDX file on the Windows NTFS drive)
+disk target: ~/rtn-recbench on /dev/sdd ext4 (ext4 inside the WSL2 virtual disk, a VHDX file on the Windows NTFS drive)
 tmpfs target: /dev/shm/rtn-recbench (tmpfs)
 recorder: --chunk-kb 1024 --chunk-ms 100 --rotate-mb 64 --max-files 4 (old files deleted to bound disk use), --wait futex; max-rate runs use --backpressure
 load average at start: 3.54 5.87 5.07
