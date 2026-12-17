@@ -1,4 +1,4 @@
-Test project /home/mayank/verify-rtn/build-asan
+Test project <repo>/build-asan
       Start 57: Reconnect.BacksOffInsteadOfSpinning
       Start 22: FrameFuzz.RandomSplitsAlwaysReassemble
       Start 50: TcpServer.SilentClientIsTimedOut
