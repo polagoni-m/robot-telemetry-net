@@ -1,0 +1,43 @@
+== sw1: bridge vlan show
+port              vlan-id  
+h10a              10 PVID Egress Untagged
+h20a              20 PVID Egress Untagged
+h30a              30 PVID Egress Untagged
+tr-sw2            10
+                  20
+                  30
+tr-r1             10
+                  20
+== sw1: bridge fdb show (learned)
+02:00:00:00:10:11 dev h10a vlan 10 master br0 
+02:00:00:00:20:11 dev h20a vlan 20 master br0 
+02:00:00:00:30:11 dev h30a vlan 30 master br0 
+02:00:00:00:30:12 dev tr-sw2 vlan 30 master br0 
+02:00:00:00:20:12 dev tr-sw2 vlan 20 master br0 
+02:00:00:00:10:12 dev tr-sw2 vlan 10 master br0 
+02:00:00:00:00:01 dev tr-r1 vlan 20 master br0 
+02:00:00:00:00:01 dev tr-r1 vlan 10 master br0 
+== sw2: bridge vlan show
+port              vlan-id  
+h10b              10 PVID Egress Untagged
+h20b              20 PVID Egress Untagged
+h30b              30 PVID Egress Untagged
+tr-sw1            10
+                  20
+                  30
+== sw2: bridge fdb show (learned)
+02:00:00:00:10:12 dev h10b vlan 10 master br0 
+02:00:00:00:20:12 dev h20b vlan 20 master br0 
+02:00:00:00:30:12 dev h30b vlan 30 master br0 
+02:00:00:00:30:11 dev tr-sw1 vlan 30 master br0 
+02:00:00:00:20:11 dev tr-sw1 vlan 20 master br0 
+02:00:00:00:00:01 dev tr-sw1 vlan 10 master br0 
+02:00:00:00:00:01 dev tr-sw1 vlan 20 master br0 
+02:00:00:00:10:11 dev tr-sw1 vlan 10 master br0 
+== r1: ip -d -br link / addr / route
+lo               UNKNOWN        127.0.0.1/8 
+eth0@if7         UP             
+eth0.10@eth0     UP             10.10.0.1/24 
+eth0.20@eth0     UP             10.20.0.1/24 
+10.10.0.0/24 dev eth0.10 proto kernel scope link src 10.10.0.1 
+10.20.0.0/24 dev eth0.20 proto kernel scope link src 10.20.0.1 

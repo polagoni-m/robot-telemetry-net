@@ -1,0 +1,43 @@
+src,dst,dst_ip,expected,result,rx_of_5,rtt_avg_ms,match
+h10a,h20a,10.20.0.11,allow,reply,5,0.108,yes
+h10a,h30a,10.30.0.11,block,no reply,0,,yes
+h10a,h10b,10.10.0.12,allow,reply,5,0.109,yes
+h10a,h20b,10.20.0.12,allow,reply,5,0.144,yes
+h10a,h30b,10.30.0.12,block,no reply,0,,yes
+h10a,gw10,10.10.0.1,allow,reply,5,0.09,yes
+h10a,gw20,10.20.0.1,allow,reply,5,0.142,yes
+h20a,h10a,10.10.0.11,allow,reply,5,0.122,yes
+h20a,h30a,10.30.0.11,block,no reply,0,,yes
+h20a,h10b,10.10.0.12,allow,reply,5,0.139,yes
+h20a,h20b,10.20.0.12,allow,reply,5,0.12,yes
+h20a,h30b,10.30.0.12,block,no reply,0,,yes
+h20a,gw10,10.10.0.1,allow,reply,5,0.079,yes
+h20a,gw20,10.20.0.1,allow,reply,5,0.07,yes
+h30a,h10a,10.10.0.11,block,no reply,0,,yes
+h30a,h20a,10.20.0.11,block,no reply,0,,yes
+h30a,h10b,10.10.0.12,block,no reply,0,,yes
+h30a,h20b,10.20.0.12,block,no reply,0,,yes
+h30a,h30b,10.30.0.12,allow,reply,5,0.106,yes
+h30a,gw10,10.10.0.1,block,no reply,0,,yes
+h30a,gw20,10.20.0.1,block,no reply,0,,yes
+h10b,h10a,10.10.0.11,allow,reply,5,0.097,yes
+h10b,h20a,10.20.0.11,allow,reply,5,0.112,yes
+h10b,h30a,10.30.0.11,block,no reply,0,,yes
+h10b,h20b,10.20.0.12,allow,reply,5,0.109,yes
+h10b,h30b,10.30.0.12,block,no reply,0,,yes
+h10b,gw10,10.10.0.1,allow,reply,5,0.073,yes
+h10b,gw20,10.20.0.1,allow,reply,5,0.105,yes
+h20b,h10a,10.10.0.11,allow,reply,5,0.097,yes
+h20b,h20a,10.20.0.11,allow,reply,5,0.109,yes
+h20b,h30a,10.30.0.11,block,no reply,0,,yes
+h20b,h10b,10.10.0.12,allow,reply,5,0.239,yes
+h20b,h30b,10.30.0.12,block,no reply,0,,yes
+h20b,gw10,10.10.0.1,allow,reply,5,0.111,yes
+h20b,gw20,10.20.0.1,allow,reply,5,0.084,yes
+h30b,h10a,10.10.0.11,block,no reply,0,,yes
+h30b,h20a,10.20.0.11,block,no reply,0,,yes
+h30b,h30a,10.30.0.11,allow,reply,5,0.078,yes
+h30b,h10b,10.10.0.12,block,no reply,0,,yes
+h30b,h20b,10.20.0.12,block,no reply,0,,yes
+h30b,gw10,10.10.0.1,block,no reply,0,,yes
+h30b,gw20,10.20.0.1,block,no reply,0,,yes
