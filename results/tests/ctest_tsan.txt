@@ -1,4 +1,4 @@
-Test project /home/mayank/verify-rtn/build-tsan
+Test project <repo>/build-tsan
         Start 103: BroadcastStress.SubscribersNeverSeeTornMessages
         Start  98: Backpressure.SlowReaderIsNotTimedOutWhileReadingIsPaused
         Start 105: ShmProcess.CrossProcessSpscDeliversEverything

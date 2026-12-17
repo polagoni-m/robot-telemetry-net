@@ -1,4 +1,4 @@
-Test project /home/mayank/verify-rtn/build-asan
+Test project <repo>/build-asan
         Start 103: BroadcastStress.SubscribersNeverSeeTornMessages
         Start  98: Backpressure.SlowReaderIsNotTimedOutWhileReadingIsPaused
         Start  76: Recorder.BackpressureWaitsInsteadOfDropping

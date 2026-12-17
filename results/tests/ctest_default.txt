@@ -1,4 +1,4 @@
-Test project /home/mayank/verify-rtn/build
+Test project <repo>/build
         Start  98: Backpressure.SlowReaderIsNotTimedOutWhileReadingIsPaused
         Start 109: RecorderCrash.Kill9RecoversEveryCompleteChunk
         Start  86: Reconnect.BacksOffInsteadOfSpinning
