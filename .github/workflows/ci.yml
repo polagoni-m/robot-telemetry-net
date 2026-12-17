@@ -110,3 +110,41 @@ jobs:
             results/netem-quick/
             results/bench-quick/
           if-no-files-found: ignore
+
+  vlan-lab:
+    name: VLAN lab (Linux bridges, 802.1Q, router-on-a-stick, DHCP/DNS)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        # dnsmasq-base: binary only, no system service; the lab starts its own
+        # instance inside a namespace.
+        run: sudo apt-get update && sudo apt-get install -y ninja-build iproute2 python3-pytest dnsmasq-base
+      - name: Build tools
+        run: |
+          cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DRTN_BUILD_TESTS=OFF
+          cmake --build build-release
+      - name: User namespace settings on this runner
+        run: sysctl kernel.apparmor_restrict_unprivileged_userns user.max_user_namespaces || true
+      # labns.sh tries the rootless path (unshare --user --map-root-user) first.
+      # Only if the runner blocks unprivileged user namespaces does
+      # RTN_LAB_ALLOW_SUDO=1 let it use "sudo unshare --net --mount" (CI only);
+      # the log line "labns: ... -> sudo unshare" shows which path ran.
+      - name: Lab tests
+        env:
+          RTN_LAB_ALLOW_SUDO: "1"
+          RTN_LAB_REQUIRE_DNSMASQ: "1"
+        run: scripts/vlan_lab.sh test 2>&1 | tee vlan_lab_tests.txt
+      - name: Quick measurement
+        env:
+          RTN_LAB_ALLOW_SUDO: "1"
+        run: scripts/vlan_lab.sh measure --quick
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vlan-lab-quick
+          path: |
+            results/vlan-quick/
+            vlan_lab_tests.txt
+          if-no-files-found: ignore
