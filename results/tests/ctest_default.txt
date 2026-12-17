@@ -1,4 +1,4 @@
-Test project /home/mayank/verify-rtn/build
+Test project <repo>/build
       Start 69: Backpressure.SlowReaderIsNotTimedOutWhileReadingIsPaused
       Start 57: Reconnect.BacksOffInsteadOfSpinning
       Start 50: TcpServer.SilentClientIsTimedOut
