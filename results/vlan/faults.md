@@ -19,11 +19,11 @@ port              vlan-id
 h10b              20 PVID Egress Untagged
 $ ip netns exec sw2 bridge fdb show br br0 vlan 20
 02:00:00:00:10:12 dev h10b vlan 20 master br0 
-ca:c7:57:06:00:94 dev h10b vlan 20 master br0 permanent
-9e:67:ab:8e:8e:a8 dev h20b vlan 20 master br0 permanent
+8e:9e:b9:ff:0d:f9 dev h10b vlan 20 master br0 permanent
+7a:8d:13:e7:91:70 dev h20b vlan 20 master br0 permanent
 02:00:00:00:20:11 dev tr-sw1 vlan 20 master br0 
 02:00:00:00:00:01 dev tr-sw1 vlan 20 master br0 
-5a:f6:2f:7f:a4:f5 dev tr-sw1 vlan 20 master br0 permanent
+16:29:25:5e:32:a2 dev tr-sw1 vlan 20 master br0 permanent
 $ netdiag.py capture -i tr-sw2 (on sw1), h10b's ARP:
 02:00:00:00:10:12 > ff:ff:ff:ff:ff:ff vlan 20 len 46 ARP request who-has 10.10.0.11 tell 10.10.0.12
 02:00:00:00:10:12 > ff:ff:ff:ff:ff:ff vlan 20 len 46 ARP request who-has 10.10.0.11 tell 10.10.0.12
@@ -32,7 +32,7 @@ $ netdiag.py capture -i tr-sw2 (on sw1), h10b's ARP:
 
 Fix: `bridge vlan del dev h10b vid 20; bridge vlan add dev h10b vid 10 pvid untagged`
 ```
-after fix: h10b -> 10.10.0.11 first reply after 0.00 s
+after fix: h10b -> 10.10.0.11 first reply after 0.01 s
 ```
 
 
@@ -63,7 +63,7 @@ capture on sw1:tr-sw2: VLAN IDs leaving sw1 [10, 20], VLAN IDs arriving from sw2
 Fix: `bridge vlan add dev tr-sw1 vid 20` on sw2
 ```
 after fix: h20b -> 10.20.0.11 first reply after 0.00 s
-after fix: h20b -> 10.10.0.11 first reply after 1.13 s
+after fix: h20b -> 10.10.0.11 first reply after 1.09 s
 ```
 
 
@@ -112,12 +112,12 @@ Diagnosis:
 ```
 $ ip netns exec sw1 ip -br link
 lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP> 
-br0              UP             3a:63:1c:25:5a:58 <BROADCAST,MULTICAST,UP,LOWER_UP> 
-h10a@if2         UP             e2:e9:1c:80:97:c5 <BROADCAST,MULTICAST,UP,LOWER_UP> 
-h20a@if2         UP             6e:0b:d6:00:85:3e <BROADCAST,MULTICAST,UP,LOWER_UP> 
-h30a@if2         UP             8e:42:87:22:76:9a <BROADCAST,MULTICAST,UP,LOWER_UP> 
-tr-sw2@if6       UP             3a:63:1c:25:5a:58 <BROADCAST,MULTICAST,UP,LOWER_UP> 
-tr-r1@if2        UP             fa:d4:1f:94:a2:d0 <BROADCAST,MULTICAST,UP,LOWER_UP>
+br0              UP             72:ed:44:d0:c3:ec <BROADCAST,MULTICAST,UP,LOWER_UP> 
+h10a@if2         UP             d2:f6:94:ac:19:2d <BROADCAST,MULTICAST,UP,LOWER_UP> 
+h20a@if2         UP             72:ed:44:d0:c3:ec <BROADCAST,MULTICAST,UP,LOWER_UP> 
+h30a@if2         UP             7a:17:e5:d7:dd:bb <BROADCAST,MULTICAST,UP,LOWER_UP> 
+tr-sw2@if6       UP             de:8f:d5:c1:4c:64 <BROADCAST,MULTICAST,UP,LOWER_UP> 
+tr-r1@if2        UP             a2:99:72:e3:9d:31 <BROADCAST,MULTICAST,UP,LOWER_UP>
 $ ip netns exec h10a ip -d link show eth0
 2: eth0@if3: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 9000 qdisc noqueue state UP mode DEFAULT group default qlen 1000
 $ ip netns exec h10a ip route get 10.20.0.11
@@ -156,4 +156,14 @@ after fix: h20a -> 10.10.0.12 first reply after 0.00 s
 
 ## 6. DHCP scope exhausted (VLAN 20 pool of one address)
 
-Not run here: dnsmasq is not installed on this machine and the lab does not install packages. `lab/vlan/tests/test_dhcp_dns.py::test_dhcp_scope_exhausted` covers it where dnsmasq exists (the CI job installs dnsmasq-base).
+```
+h20a: {"offer": {"xid": 2092808945, "yiaddr": "10.20.0.100", "type": "OFFER", "server": "10.20.0.1", "lease_s": 3600, "netmask": "255.255.255.0", "domain": "robots.lab", "dns": ["10.20.0.1"], "router": "10.20.0.1"}, "ack": {"xid": 2092808945, "yiaddr": "10.20.0.100", "type": "ACK", "server": "10.20.0.1", "lease_s": 3600, "netmask": "255.255.255.0", "domain": "robots.lab", "dns": ["10.20.0.1"], "router": "10.20.0.1"}}
+h20b: {"offer": null}
+Dec 17 05:59:27 dnsmasq-dhcp[1370190]: 2092808945 DHCPOFFER(eth0.20) 10.20.0.100 02:00:00:00:20:11 
+Dec 17 05:59:27 dnsmasq-dhcp[1370190]: 2092808945 available DHCP range: 10.20.0.100 -- 10.20.0.100
+Dec 17 05:59:27 dnsmasq-dhcp[1370190]: 2092808945 DHCPREQUEST(eth0.20) 10.20.0.100 02:00:00:00:20:11 
+Dec 17 05:59:27 dnsmasq-dhcp[1370190]: 2092808945 DHCPACK(eth0.20) 10.20.0.100 02:00:00:00:20:11 
+Dec 17 05:59:27 dnsmasq-dhcp[1370190]: 2515128445 available DHCP range: 10.20.0.100 -- 10.20.0.100
+Dec 17 05:59:27 dnsmasq-dhcp[1370190]: 2515128445 DHCPDISCOVER(eth0.20) 02:00:00:00:20:12 no address available
+```
+

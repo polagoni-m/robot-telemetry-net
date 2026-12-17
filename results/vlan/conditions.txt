@@ -1,6 +1,6 @@
-date: 2026-12-17T05:37:10-0500
+date: 2026-12-17T05:55:43-0500
 kernel: 6.18.58.1-microsoft-standard-WSL2
 lab mode: rootless (user+net+mount namespace)
-load average at start: 3.23 1.40 0.54
+load average at start: 3.31 3.11 2.40
 environment: WSL2; Linux bridges, veth pairs and namespaces on one kernel
-load average at end: 2.61 2.63 1.28
+load average at end: 3.85 3.63 2.77
