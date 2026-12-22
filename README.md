@@ -318,6 +318,10 @@ Notes: the server's 500 Hz timer coalesces missed expirations instead of burstin
 - **ROS 2 bridge**: an `rclcpp` node that forwards `/cmd_vel` as COMMAND frames and republishes telemetry as `nav_msgs/Odometry`, to compare against DDS over the same netem profiles.
 - Multi-threaded server with `SO_REUSEPORT` (one loop per core), slicing-by-8 or hardware-assisted CRC, `io_uring`, measurements on real NICs and Wi-Fi.
 
+## Docs
+
+- [Design notes](docs/DESIGN_NOTES.md): pipeline, key equations, design choices and where each result comes from.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
