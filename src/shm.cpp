@@ -13,14 +13,18 @@
 //             torn and is discarded. Every racing access is atomic, so there
 //             is no data race (and nothing for TSan to report); on x86 the
 //             release stores and acquire loads are plain MOVs.
-//   Wake-up   publisher: write_pos.store(seq_cst); if waiters.load(seq_cst) != 0
-//                        then futex word += 1 and FUTEX_WAKE.
-//             subscriber: waiters += 1 (seq_cst); v = futex word; re-check
-//                        write_pos (seq_cst); FUTEX_WAIT(word, v) only if empty.
-//             In the single total order of seq_cst operations either the
-//             publisher sees the waiter (and wakes it) or the subscriber sees
-//             the new write_pos (and does not sleep); FUTEX_WAIT also returns
-//             at once if the word changed after v was read. No lost wake-ups.
+//   Wake-up   publisher: write_pos.store(seq_cst); if waiting.exchange(0) != 0
+//                        then futex word += 1 and FUTEX_WAKE (all).
+//             subscriber: v = futex word; waiting = 1; re-check write_pos;
+//                        FUTEX_WAIT(word, v) only if empty (all seq_cst).
+//             In the single total order of seq_cst operations the subscriber
+//             sets the flag either before the publisher's exchange, then v is
+//             older than the increment and FUTEX_WAIT returns or is woken, or
+//             after it, then the re-check sees the new write_pos. No lost
+//             wake-ups. The waker clears the flag, so a subscriber that was
+//             killed in its sleep costs one extra system call, not one per
+//             message. A subscriber that times out leaves the flag set: also
+//             one extra call.
 #include "rtn/shm.hpp"
 
 #include <dirent.h>
@@ -54,7 +58,7 @@ namespace rtn::shm {
 namespace {
 
 constexpr std::uint32_t kMagic = 0x52534D31;  // "RSM1"
-constexpr std::uint32_t kLayoutVersion = 1;
+constexpr std::uint32_t kLayoutVersion = 2;   // 2: waiting flags instead of waiter counts
 constexpr std::size_t kLine = 64;
 constexpr std::uint64_t kMaxSleepNs = 100'000'000;  // re-check deadlines at least every 100 ms
 constexpr std::uint64_t kNever = UINT64_MAX;
@@ -93,12 +97,12 @@ struct alignas(kLine) Control {
   APid publisher_pid;            // 0 = no publisher (closed cleanly)
   // Line 2: "data available" futex.
   alignas(kLine) A32 data_futex;
-  A32 data_waiters;
+  A32 data_waiting;  // 1: someone may be asleep on data_futex
   // Line 3: Spsc consumer position.
   alignas(kLine) A64 read_pos;
   // Line 4: "space available" futex (an Spsc publisher waiting on a full ring).
   alignas(kLine) A32 space_futex;
-  A32 space_waiters;
+  A32 space_waiting;
 };
 
 struct alignas(kLine) SubEntry {
@@ -157,10 +161,10 @@ std::uint64_t deadline_from(std::int64_t timeout_ns) {
   return mono_ns() + static_cast<std::uint64_t>(timeout_ns);
 }
 
-/// Wait until pred() holds or the deadline passes. `word`/`waiters` are the
-/// futex pair the other side bumps after making pred() true. Returns pred().
+/// Wait until pred() holds or the deadline passes. `word`/`waiting` are the
+/// futex pair that wake_if_waiting() uses after pred() became true. Returns pred().
 template <typename Pred>
-bool wait_until(Pred pred, A32& word, A32& waiters, std::uint64_t deadline, const WaitConfig& w,
+bool wait_until(Pred pred, A32& word, A32& waiting, std::uint64_t deadline, const WaitConfig& w,
                 std::uint64_t* sleeps) {
   if (pred()) return true;
   if (w.mode != WaitMode::Futex) {
@@ -174,25 +178,19 @@ bool wait_until(Pred pred, A32& word, A32& waiters, std::uint64_t deadline, cons
     if (w.mode == WaitMode::BusyPoll) return pred();
   }
   for (;;) {
-    waiters.fetch_add(1, std::memory_order_seq_cst);
-    const std::uint32_t v = word.load(std::memory_order_seq_cst);
-    bool ok = pred();
-    if (!ok) {
-      const std::uint64_t now = mono_ns();
-      if (now < deadline) {
-        futex_wait(word, v, std::min(deadline - now, kMaxSleepNs));
-        if (sleeps != nullptr) ++*sleeps;
-        ok = pred();
-      }
-    }
-    waiters.fetch_sub(1, std::memory_order_seq_cst);
-    if (ok) return true;
-    if (mono_ns() >= deadline) return pred();
+    const std::uint32_t v = word.load(std::memory_order_seq_cst);  // before the flag, see above
+    waiting.store(1, std::memory_order_seq_cst);
+    if (pred()) return true;
+    const std::uint64_t now = mono_ns();
+    if (now >= deadline) return false;
+    futex_wait(word, v, std::min(deadline - now, kMaxSleepNs));
+    if (sleeps != nullptr) ++*sleeps;
+    if (pred()) return true;
   }
 }
 
-void wake_if_waiting(A32& word, A32& waiters, std::uint64_t* wakes) {
-  if (waiters.load(std::memory_order_seq_cst) != 0) {
+void wake_if_waiting(A32& word, A32& waiting, std::uint64_t* wakes) {
+  if (waiting.load(std::memory_order_seq_cst) != 0 && waiting.exchange(0, std::memory_order_seq_cst) != 0) {
     word.fetch_add(1, std::memory_order_seq_cst);
     futex_wake_all(word);
     if (wakes != nullptr) ++*wakes;
@@ -557,7 +555,7 @@ PublishResult ShmPublisher::publish_spsc(const std::uint8_t* p, std::size_t len,
             cached_read_ = c.read_pos.load(std::memory_order_seq_cst);
             return pos_ + frags - cached_read_ <= cap;
           },
-          c.space_futex, c.space_waiters, deadline_from(timeout_ns), wait_, &unused);
+          c.space_futex, c.space_waiting, deadline_from(timeout_ns), wait_, &unused);
       if (!ok) {
         ++stats_.full_fails;
         return PublishResult::Full;
@@ -617,7 +615,7 @@ void ShmPublisher::publish_broadcast(const std::uint8_t* p, std::size_t len, std
 
 void ShmPublisher::notify() {
   Control& c = seg_->ctl();
-  wake_if_waiting(c.data_futex, c.data_waiters, &stats_.wakes);
+  wake_if_waiting(c.data_futex, c.data_waiting, &stats_.wakes);
 }
 
 // --------------------------------------------------------------- Subscriber
@@ -693,7 +691,7 @@ RecvStatus ShmSubscriber::receive(std::vector<std::uint8_t>& out, MessageInfo& i
       have_deadline = true;
     }
     Control& c = seg_->ctl();
-    if (!wait_until([this] { return available(); }, c.data_futex, c.data_waiters, deadline, wait_,
+    if (!wait_until([this] { return available(); }, c.data_futex, c.data_waiting, deadline, wait_,
                     &stats_.sleeps)) {
       return RecvStatus::Timeout;
     }
@@ -743,7 +741,7 @@ bool ShmSubscriber::try_read_spsc(std::vector<std::uint8_t>& out, MessageInfo& i
   pos_ += frags;
   // Release the slots to the publisher, then wake it if it waits for space.
   c.read_pos.store(pos_, std::memory_order_seq_cst);
-  wake_if_waiting(c.space_futex, c.space_waiters, nullptr);
+  wake_if_waiting(c.space_futex, c.space_waiting, nullptr);
   finish(info, seq, t_pub, len);
   return true;
 }

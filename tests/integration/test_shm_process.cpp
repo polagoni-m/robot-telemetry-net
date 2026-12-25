@@ -206,3 +206,40 @@ TEST(ShmProcess, StaleTopicOfDeadPublisherIsCleanedUp) {
   EXPECT_NE(std::find(removed.begin(), removed.end(), t), removed.end());
   EXPECT_FALSE(unlink_topic(t));
 }
+
+TEST(ShmProcess, KilledSleeperDoesNotKeepThePublisherWaking) {
+  // A subscriber killed inside futex_wait cannot withdraw its request to be
+  // woken. The publisher may act on it once, not on every later message.
+  const std::string t = topic("sleeper");
+  TopicConfig cfg;
+  cfg.kind = RingKind::Broadcast;
+  cfg.slot_count = 64;
+  cfg.slot_payload = 64;
+  ShmPublisher pub(t, cfg);
+  const pid_t pid = ::fork();
+  ASSERT_GE(pid, 0);
+  if (pid == 0) {
+    try {
+      ShmSubscriber sub(t, WaitConfig{WaitMode::Futex, 0});
+      std::vector<std::uint8_t> m;
+      MessageInfo info;
+      for (;;) sub.receive(m, info, -1);
+    } catch (...) {
+      ::_exit(2);
+    }
+  }
+  // Publish until the child had to be woken: from then on it sleeps between messages.
+  const std::vector<std::uint8_t> msg(16, 1);
+  for (int i = 0; i < 2000 && pub.stats().wakes == 0; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    ASSERT_EQ(pub.publish(msg), PublishResult::Ok);
+  }
+  ASSERT_GE(pub.stats().wakes, 1U);
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  ::kill(pid, SIGKILL);
+  int status = 0;
+  ::waitpid(pid, &status, 0);
+  const std::uint64_t before = pub.stats().wakes;
+  for (int i = 0; i < 1000; ++i) ASSERT_EQ(pub.publish(msg), PublishResult::Ok);
+  EXPECT_LE(pub.stats().wakes - before, 1U);
+}

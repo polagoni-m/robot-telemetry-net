@@ -164,9 +164,9 @@ Processes on the same robot computer do not need the kernel's network stack to t
 |---|---|---|
 | line 0 | magic, layout version, ring kind, slot count (power of two), slot size, offsets | creator, once |
 | line 1 | `write_pos`, next message seq, heartbeat timestamp, generation, publisher pid | publisher |
-| line 2 | "data" futex word + waiter count | publisher (word), subscribers (count) |
+| line 2 | "data" futex word + waiting flag | publisher (both), subscribers (flag) |
 | line 3 | `read_pos` (SPSC) | subscriber |
-| line 4 | "space" futex word + waiter count (SPSC publisher waiting on a full ring) | subscriber (word), publisher (count) |
+| line 4 | "space" futex word + waiting flag (SPSC publisher waiting on a full ring) | subscriber (both), publisher (flag) |
 | subscriber table | one 64-byte entry per subscriber: pid, cursor, received, lost | each subscriber |
 | slots | 64-byte slot header (seqlock stamp, msg seq, publish time, lengths, fragment index/count) + payload | publisher |
 
@@ -186,11 +186,11 @@ Every group that a different party writes sits on its own 64-byte cache line, so
 **Wake-up strategy.** A subscriber with nothing to read either busy-polls (`pause` in the loop), sleeps on a futex, or spins for a configurable time and then sleeps (hybrid). The futex word lives in the shared mapping (no `FUTEX_PRIVATE_FLAG`, because the waiters are in other processes). The protocol avoids both lost wake-ups and useless system calls:
 
 ```
-publisher:  write slot; write_pos.store(seq_cst); if (waiters.load(seq_cst) != 0) { word += 1; FUTEX_WAKE(word) }
-subscriber: waiters += 1 (seq_cst); v = word; if (write_pos == my_pos) FUTEX_WAIT(word, v, <=100 ms); waiters -= 1
+publisher:  write slot; write_pos.store(seq_cst); if (waiting.exchange(0) != 0) { word += 1; FUTEX_WAKE(word) }
+subscriber: v = word; waiting = 1; if (write_pos == my_pos) FUTEX_WAIT(word, v, <=100 ms)        (all seq_cst)
 ```
 
-In the single total order of the `seq_cst` operations, either the publisher sees the waiter and wakes it, or the subscriber sees the new `write_pos` and does not sleep; and `FUTEX_WAIT` returns at once if the word changed after `v` was read. When nobody sleeps, publishing costs no system call at all. Sleeps are capped at 100 ms so deadlines and liveness are re-checked; a stress test asserts that no round trip ever takes that long (a lost wake-up would show up as exactly that). `eventfd` was the alternative: it plugs into `epoll` (useful for a subscriber that also waits on sockets) but has to be passed between unrelated processes over a Unix socket (`SCM_RIGHTS`) and costs a `read`/`write` system call pair per wake-up; the futex needs nothing but the shared mapping.
+In the single total order of the `seq_cst` operations, the subscriber sets the flag either before the publisher's exchange, so `v` is older than the increment and `FUTEX_WAIT` returns at once or is woken, or after it, so the subscriber sees the new `write_pos` and does not sleep. When nobody sleeps, publishing costs no system call at all. The waker clears the flag, so a subscriber that is killed in its sleep or times out costs the publisher one extra `FUTEX_WAKE`, not one per message. Sleeps are capped at 100 ms so deadlines and liveness are re-checked; a stress test asserts that no round trip ever takes that long (a lost wake-up would show up as exactly that). `eventfd` was the alternative: it plugs into `epoll` (useful for a subscriber that also waits on sockets) but has to be passed between unrelated processes over a Unix socket (`SCM_RIGHTS`) and costs a `read`/`write` system call pair per wake-up; the futex needs nothing but the shared mapping.
 
 **Crash handling.** The control block holds the publisher's pid, a heartbeat timestamp (refreshed by every publish and by `heartbeat()`) and a generation counter. `publisher_state()` reports `Alive`, `Stale` (the pid exists but the heartbeat is old: a hung publisher), `Dead` (`kill(pid, 0)` says the process is gone) or `Closed` (clean shutdown). A new publisher may take over a topic whose publisher is dead or closed (same geometry required, compare-and-swap on the pid): it bumps the generation, keeps the ring and continues the message sequence, and subscribers see `generation_changes`. A publisher killed in the middle of writing never committed `write_pos`, so its half-written message is invisible (SPSC) or rejected by the stamp check (Broadcast); a fork + `kill -9` test checks that 20 times at random moments.
 
