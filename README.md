@@ -360,7 +360,7 @@ scripts/vlan_lab.sh shell      # interactive: ip netns exec sw1 bridge vlan show
 
 The same 1500-byte IP packet is a 1514-byte frame on the access port and 1518 bytes on the trunk: the 4-byte 802.1Q tag (frame sizes without FCS). On the r1 trunk the routed echo request appears twice, once tagged 10 with TTL 64 (in from h10a) and once tagged 20 with TTL 63 (out to VLAN 20): router-on-a-stick hairpinning through one port.
 
-**Latency and throughput per path** ([`perf_summary.md`](results/vlan/perf_summary.md), median of 3 runs, server `telemetry_server` in h10a; ping 500 x 2 ms; TCP ping-pong 64 B and bulk 4 clients x 16 KiB x 16 in flight for 5 s after 1 s warm-up; UDP telemetry 500 Hz for 5 s):
+**Latency and throughput per path** ([`perf_summary.md`](results/vlan/perf_summary.md), median of 3 runs, server `telemetry_server` in h10a; ping 500 x 2 ms; TCP ping-pong 64 B and bulk 4 clients x 16 KiB x 16 in flight for 5 s after 1 s warm-up; UDP telemetry 500 Hz for 5 s; the TCP and UDP timings here were taken with `CLOCK_MONOTONIC`, before the switch described under [Results](#results)):
 
 | Path | ping p50 / p99 | TCP ping-pong p50 / p99 | TCP bulk | UDP one-way p50 / p99 | UDP loss |
 |---|---:|---:|---:|---:|---:|
