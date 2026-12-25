@@ -289,3 +289,89 @@ TEST(StreamTracker, EqualSendTimesFallBackToTheSequenceNumber) {
   EXPECT_EQ(t.on_packet(7, 0, 5 * kMs), V::Duplicate);
   EXPECT_EQ(t.stats().restarts, 0U);
 }
+
+namespace {
+
+/// A tracker that has followed a sender for 1 s, just before that sender's
+/// machine reboots: rebooted(s) is packet s of the new boot (20 s later, with
+/// the sender's clock near 0 again).
+struct RebootCase {
+  RebootCase() {
+    for (std::uint32_t s = 0; s < 100; ++s) t.on_packet(s, (900'000 + 10 * s) * kMs, (1000 + 10 * s) * kMs);
+  }
+  V rebooted(std::uint32_t s) {
+    now += 5 * kMs;
+    return t.on_packet(s, (4000 + 10 * s) * kMs, now);
+  }
+  StreamTracker t;
+  std::uint64_t now = 22'000 * kMs;
+};
+
+}  // namespace
+
+TEST(StreamTracker, RebootIsFoundWhenEveryPacketArrivesTwice) {
+  RebootCase c;
+  std::uint32_t switched_at = UINT32_MAX;
+  for (std::uint32_t s = 0; s < 50; ++s) {
+    if (c.rebooted(s) == V::First) switched_at = s;
+    c.rebooted(s);
+  }
+  EXPECT_EQ(switched_at, 2U);
+  EXPECT_EQ(c.t.stats().restarts, 1U);
+  EXPECT_EQ(c.t.stats().lost, 0U);
+}
+
+TEST(StreamTracker, RebootIsFoundWhenNeighboursArriveSwapped) {
+  RebootCase c;
+  std::uint32_t switched_at = UINT32_MAX;
+  for (std::uint32_t s = 0; s < 50; s += 2) {
+    if (c.rebooted(s + 1) == V::First) switched_at = s + 1;
+    if (c.rebooted(s) == V::First) switched_at = s;
+  }
+  EXPECT_EQ(switched_at, 5U);  // 1, 3, 5 are the rising packets
+  EXPECT_EQ(c.t.stats().restarts, 1U);
+  EXPECT_EQ(c.t.stats().lost, 0U);
+}
+
+TEST(StreamTracker, RebootConfirmationStartsAgainForAnotherRestart) {
+  // The rebooted sender's process restarts before three of its packets came
+  // in: seq falls back while the send time goes on. The three packets must
+  // come from one run.
+  RebootCase c;
+  EXPECT_EQ(c.rebooted(0), V::OtherSession);
+  EXPECT_EQ(c.rebooted(1), V::OtherSession);
+  const auto second_run = [&](std::uint32_t s) {
+    c.now += 5 * kMs;
+    return c.t.on_packet(s, (4500 + 10 * s) * kMs, c.now);
+  };
+  EXPECT_EQ(second_run(0), V::OtherSession);
+  EXPECT_EQ(second_run(1), V::OtherSession);
+  EXPECT_EQ(second_run(2), V::First);
+  EXPECT_EQ(c.t.stats().restarts, 1U);
+}
+
+TEST(StreamTracker, RestartForgetsWhichPacketsWereSeen) {
+  StreamTracker t;
+  for (std::uint32_t s = 0; s < 100; ++s) t.on_packet(s, (1000 + 10 * s) * kMs, (1000 + 10 * s) * kMs);
+  const auto second_run = [&](std::uint32_t s, std::uint64_t late_ms) {
+    return t.on_packet(s, (3000 + 10 * s) * kMs, (3000 + 10 * s + late_ms) * kMs);
+  };
+  EXPECT_EQ(second_run(9, 0), V::First);
+  // Seq 1..8 were seen in the first run, but not in this one.
+  for (std::uint32_t s = 1; s < 9; ++s) EXPECT_EQ(second_run(s, 100), V::Reordered) << s;
+  EXPECT_EQ(second_run(4, 120), V::Duplicate);
+  EXPECT_EQ(t.stats().lost, 0U);
+  EXPECT_EQ(t.stats().expected, 109U);
+  EXPECT_EQ(t.stats().duplicates, 1U);
+}
+
+TEST(StreamTracker, OldPacketBelowTheFirstSeqOfTheNewSessionIsIgnored) {
+  StreamTracker t;
+  for (std::uint32_t s = 0; s < 100; ++s) t.on_packet(s, (1000 + 10 * s) * kMs, (1000 + 10 * s) * kMs);
+  // The first 10 packets of the second run are lost.
+  EXPECT_EQ(t.on_packet(10, 3100 * kMs, 3100 * kMs), V::First);
+  // A duplicate of the first run's seq 5 fits before seq 10 by number; its
+  // send time shows where it belongs.
+  EXPECT_EQ(t.on_packet(5, 1050 * kMs, 3105 * kMs), V::OtherSession);
+  EXPECT_EQ(t.stats().expected, 101U);
+}

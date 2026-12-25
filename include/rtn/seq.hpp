@@ -85,6 +85,8 @@ class SeqTracker {
 /// jump against the local clock by more than kMaxDelayNs. One such packet
 /// proves nothing, so the tracker switches after kConfirmPackets of them in
 /// rising order with no newer packet of the current session in between.
+/// A burst of old packets that arrives more than kMaxDelayNs late can pass this
+/// test; the live packets then take over again after kConfirmPackets.
 ///
 /// Not detected: a restart whose first received seq is already above the
 /// previous session's highest. Samples still advance; the jump counts as a gap.
