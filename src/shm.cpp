@@ -51,6 +51,7 @@
 #include <thread>
 #include <utility>
 
+#include "rtn/socket.hpp"
 #include "rtn/stats.hpp"
 
 namespace rtn::shm {
@@ -77,7 +78,7 @@ static_assert(sizeof(pid_t) == sizeof(std::int32_t), "pid_t is stored as int32")
 // its own cache line, so the publisher's stores do not invalidate the line the
 // subscriber spins on except when there is news (no false sharing).
 struct alignas(kLine) Control {
-  // Line 0: geometry, written once before `magic` is published.
+  // Line 0: geometry, written once before the topic gets its name.
   A32 magic;
   std::uint32_t version;
   std::uint32_t kind;
@@ -317,8 +318,58 @@ std::shared_ptr<Segment> map_fd(int fd, std::size_t size) {
   return sp;
 }
 
-/// Open an existing topic and wait (up to timeout_ms) until its creator has
-/// sized and initialised it.
+/// True if `name` currently refers to this segment.
+bool names_segment(const std::string& name, const Segment& seg) {
+  const int fd = ::shm_open(name.c_str(), O_RDONLY | O_CLOEXEC, 0);
+  if (fd < 0) return false;
+  struct stat st {};
+  const bool same = ::fstat(fd, &st) == 0 && st.st_dev == seg.dev() && st.st_ino == seg.ino();
+  ::close(fd);
+  return same;
+}
+
+/// Create a topic with this process as its publisher. The segment is an
+/// unnamed file until it is complete, so the name never refers to a
+/// half-initialised topic and a creator that is killed leaves nothing behind.
+/// Returns nullptr if the name exists already.
+std::shared_ptr<Segment> create_topic(const std::string& name, RingKind kind, std::uint32_t slot_count,
+                                      std::uint32_t payload, std::uint32_t max_subs) {
+  const std::size_t stride = kLine + payload;
+  const std::size_t subs_off = round_up(sizeof(Control), kLine);
+  const std::size_t slots_off = subs_off + max_subs * sizeof(SubEntry);
+  const std::size_t total = slots_off + static_cast<std::size_t>(slot_count) * stride;
+
+  // /dev/shm is where shm_open() keeps its objects on Linux.
+  const int raw = ::open("/dev/shm", O_TMPFILE | O_RDWR | O_CLOEXEC, 0600);
+  if (raw < 0) throw_errno("create " + name);
+  const Fd fd(raw);
+  if (::ftruncate(raw, static_cast<off_t>(total)) != 0) throw_errno("ftruncate " + name);
+  auto seg = map_fd(raw, total);
+  // ftruncate zero-fills: every atomic starts at 0 and every stamp is
+  // "not written yet".
+  Control& c = *new (&seg->ctl()) Control;
+  c.version = kLayoutVersion;
+  c.kind = static_cast<std::uint32_t>(kind);
+  c.slot_count = slot_count;
+  c.slot_payload = payload;
+  c.slot_stride = static_cast<std::uint32_t>(stride);
+  c.max_subs = max_subs;
+  c.total_size = total;
+  c.subs_offset = subs_off;
+  c.slots_offset = slots_off;
+  c.generation.store(1, std::memory_order_relaxed);
+  c.heartbeat_ns.store(mono_ns(), std::memory_order_relaxed);
+  c.publisher_pid.store(::getpid(), std::memory_order_relaxed);
+  c.magic.store(kMagic, std::memory_order_release);
+  const std::string self = "/proc/self/fd/" + std::to_string(raw);
+  if (::linkat(AT_FDCWD, self.c_str(), AT_FDCWD, ("/dev/shm" + name).c_str(), AT_SYMLINK_FOLLOW) != 0) {
+    if (errno == EEXIST) return nullptr;
+    throw_errno("link " + name);
+  }
+  return seg;
+}
+
+/// Open a topic, waiting up to timeout_ms for it to appear.
 std::shared_ptr<Segment> open_existing(const std::string& name, int timeout_ms) {
   const std::uint64_t deadline =
       mono_ns() + static_cast<std::uint64_t>(std::max(timeout_ms, 0)) * std::uint64_t{1'000'000};
@@ -412,47 +463,9 @@ ShmPublisher::ShmPublisher(const std::string& topic, const TopicConfig& cfg, Wai
   const std::uint32_t max_subs = cfg.kind == RingKind::Spsc ? 1 : cfg.max_subscribers;
   if (max_subs == 0 || max_subs > 1024) throw std::invalid_argument("max_subscribers must be in [1, 1024]");
   const auto payload = static_cast<std::uint32_t>(round_up(cfg.slot_payload, kLine));
-  const std::size_t stride = kLine + payload;
-  const std::size_t subs_off = round_up(sizeof(Control), kLine);
-  const std::size_t slots_off = subs_off + max_subs * sizeof(SubEntry);
-  const std::size_t total = slots_off + static_cast<std::size_t>(cfg.slot_count) * stride;
 
-  int fd = ::shm_open(name_.c_str(), O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-  if (fd >= 0) {
-    if (::ftruncate(fd, static_cast<off_t>(total)) != 0) {
-      const int e = errno;
-      ::close(fd);
-      ::shm_unlink(name_.c_str());
-      errno = e;
-      throw_errno("ftruncate " + name_);
-    }
-    try {
-      seg_ = map_fd(fd, total);
-    } catch (...) {
-      ::close(fd);
-      ::shm_unlink(name_.c_str());
-      throw;
-    }
-    ::close(fd);
-    // ftruncate zero-fills: every atomic starts at 0 and every stamp is
-    // "not written yet". Fill the geometry, then publish `magic` last.
-    Control& c = *new (&seg_->ctl()) Control;
-    c.version = kLayoutVersion;
-    c.kind = static_cast<std::uint32_t>(cfg.kind);
-    c.slot_count = cfg.slot_count;
-    c.slot_payload = payload;
-    c.slot_stride = static_cast<std::uint32_t>(stride);
-    c.max_subs = max_subs;
-    c.total_size = total;
-    c.subs_offset = subs_off;
-    c.slots_offset = slots_off;
-    c.generation.store(1, std::memory_order_relaxed);
-    c.heartbeat_ns.store(mono_ns(), std::memory_order_relaxed);
-    c.publisher_pid.store(::getpid(), std::memory_order_relaxed);
-    c.magic.store(kMagic, std::memory_order_release);
-    return;
-  }
-  if (errno != EEXIST) throw_errno("shm_open " + name_);
+  seg_ = create_topic(name_, cfg.kind, cfg.slot_count, payload, max_subs);
+  if (seg_) return;
 
   // The name exists: take it over if its publisher is gone.
   seg_ = open_existing(name_, 1000);
@@ -482,16 +495,8 @@ ShmPublisher::~ShmPublisher() {
   // Wake sleepers so they can notice the publisher is gone.
   c.data_futex.fetch_add(1, std::memory_order_seq_cst);
   futex_wake_all(c.data_futex);
-  if (unlink_on_close_) {
-    // Only unlink if the name still refers to this segment.
-    const int fd = ::shm_open(name_.c_str(), O_RDONLY | O_CLOEXEC, 0);
-    if (fd >= 0) {
-      struct stat st {};
-      const bool same = ::fstat(fd, &st) == 0 && st.st_dev == seg_->dev() && st.st_ino == seg_->ino();
-      ::close(fd);
-      if (same) ::shm_unlink(name_.c_str());
-    }
-  }
+  // Only unlink if the name still refers to this segment.
+  if (unlink_on_close_ && names_segment(name_, *seg_)) ::shm_unlink(name_.c_str());
 }
 
 std::uint64_t ShmPublisher::generation() const {

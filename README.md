@@ -158,7 +158,7 @@ Serialization never casts buffers to structs: every field is written and read wi
 
 Processes on the same robot computer do not need the kernel's network stack to talk to each other. `rtn::shm` (`include/rtn/shm.hpp`, `src/shm.cpp`) is a publish/subscribe transport over POSIX shared memory with the same shape as the socket transports: a `ShmPublisher` with `publish()`, a `ShmSubscriber` with a blocking-with-timeout `receive()`, per-endpoint stats, and liveness that mirrors the TCP heartbeats.
 
-**Layout.** A topic is one shared-memory object `/rtnshm_<topic>` (`shm_open` + `ftruncate` + `mmap`, mode 0600). The creator fills in the geometry and publishes a magic number last (release store), so a subscriber that opens the object early waits instead of reading a half-initialised header.
+**Layout.** A topic is one shared-memory object `/rtnshm_<topic>` (mode 0600, mapped with `mmap`). The creator builds it as an unnamed file in `/dev/shm` (`O_TMPFILE`), fills in the header and only then links it to its name, so the name never refers to a half-initialised topic, and a publisher killed while creating one leaves nothing behind.
 
 | Region | Contents | Written by |
 |---|---|---|

@@ -3,6 +3,7 @@
 // middle of a stream never exposing a half-written message.
 #include <gtest/gtest.h>
 #include <signal.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -242,4 +243,40 @@ TEST(ShmProcess, KilledSleeperDoesNotKeepThePublisherWaking) {
   const std::uint64_t before = pub.stats().wakes;
   for (int i = 0; i < 1000; ++i) ASSERT_EQ(pub.publish(msg), PublishResult::Ok);
   EXPECT_LE(pub.stats().wakes - before, 1U);
+}
+
+TEST(ShmProcess, PublisherKilledDuringCreationLeavesNoTopic) {
+  // The file size limit makes ftruncate() raise SIGXFSZ, so the child dies
+  // while it creates the segment, before the header is valid.
+  const std::string t = topic("halfway");
+  TopicConfig cfg;
+  cfg.slot_count = 8;
+  cfg.slot_payload = 64;
+  const pid_t pid = ::fork();
+  ASSERT_GE(pid, 0);
+  if (pid == 0) {
+    const rlimit limit{0, 0};
+    ::setrlimit(RLIMIT_CORE, &limit);
+    ::setrlimit(RLIMIT_FSIZE, &limit);
+    child_publisher(t, cfg, 1, false, 20);
+  }
+  int status = 0;
+  ::waitpid(pid, &status, 0);
+  ASSERT_TRUE(WIFSIGNALED(status));
+  ASSERT_EQ(WTERMSIG(status), SIGXFSZ);
+  bool listed = false;
+  for (const auto& ti : list_topics()) listed = listed || ti.topic == t;
+  EXPECT_FALSE(listed);
+  // The next publisher can use the topic at once.
+  try {
+    ShmPublisher pub(t, cfg);
+    ShmSubscriber sub(t);
+    std::vector<std::uint8_t> m;
+    MessageInfo info;
+    ASSERT_EQ(pub.publish(std::vector<std::uint8_t>(16, 1)), PublishResult::Ok);
+    EXPECT_EQ(sub.receive(m, info, 1'000'000'000), RecvStatus::Message);
+  } catch (const std::exception& e) {
+    ADD_FAILURE() << e.what();
+    unlink_topic(t);
+  }
 }
