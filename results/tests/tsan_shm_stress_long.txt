@@ -1,28 +1,28 @@
-# TSan build, RTN_STRESS_MSGS=2000000, 2026-12-13T23:16:14-05:00, 6.18.58.1-microsoft-standard-WSL2
+# TSan build, RTN_STRESS_MSGS=2000000, 2026-12-25T16:59:11-05:00, 6.18.58.1-microsoft-standard-WSL2
 Running main() from ./googletest/src/gtest_main.cc
 Note: Google Test filter = *Stress*:ShmPingPong*
 [==========] Running 5 tests from 3 test suites.
 [----------] Global test environment set-up.
 [----------] 1 test from BroadcastStress
 [ RUN      ] BroadcastStress.SubscribersNeverSeeTornMessages
-[       OK ] BroadcastStress.SubscribersNeverSeeTornMessages (116944 ms)
-[----------] 1 test from BroadcastStress (116944 ms total)
+[       OK ] BroadcastStress.SubscribersNeverSeeTornMessages (150693 ms)
+[----------] 1 test from BroadcastStress (150694 ms total)
 
 [----------] 1 test from ShmPingPong
 [ RUN      ] ShmPingPong.NoLostWakeupsWithFutex
-[       OK ] ShmPingPong.NoLostWakeupsWithFutex (1433 ms)
-[----------] 1 test from ShmPingPong (1433 ms total)
+[       OK ] ShmPingPong.NoLostWakeupsWithFutex (1349 ms)
+[----------] 1 test from ShmPingPong (1349 ms total)
 
 [----------] 3 tests from WaitModes/SpscStress
 [ RUN      ] WaitModes/SpscStress.EveryMessageArrivesInOrderAndIntact/busypoll
-[       OK ] WaitModes/SpscStress.EveryMessageArrivesInOrderAndIntact/busypoll (55324 ms)
+[       OK ] WaitModes/SpscStress.EveryMessageArrivesInOrderAndIntact/busypoll (92548 ms)
 [ RUN      ] WaitModes/SpscStress.EveryMessageArrivesInOrderAndIntact/futex
-[       OK ] WaitModes/SpscStress.EveryMessageArrivesInOrderAndIntact/futex (59238 ms)
+[       OK ] WaitModes/SpscStress.EveryMessageArrivesInOrderAndIntact/futex (108770 ms)
 [ RUN      ] WaitModes/SpscStress.EveryMessageArrivesInOrderAndIntact/hybrid
-[       OK ] WaitModes/SpscStress.EveryMessageArrivesInOrderAndIntact/hybrid (52269 ms)
-[----------] 3 tests from WaitModes/SpscStress (166832 ms total)
+[       OK ] WaitModes/SpscStress.EveryMessageArrivesInOrderAndIntact/hybrid (109958 ms)
+[----------] 3 tests from WaitModes/SpscStress (311278 ms total)
 
 [----------] Global test environment tear-down
-[==========] 5 tests from 3 test suites ran. (285209 ms total)
+[==========] 5 tests from 3 test suites ran. (463322 ms total)
 [  PASSED  ] 5 tests.
 exit=0
