@@ -162,6 +162,48 @@ TEST(Backpressure, HalfClosedClientStillGetsEveryReply) {
   server.join();
 }
 
+TEST(Backpressure, HalfClosedClientWithReplyAboveHighWatermarkIsClosedNormally) {
+  // The last reply alone passes the high watermark, so the server sees EOF and
+  // pauses reading in the same step. Once the reply is flushed it must close
+  // the session, not wait for the idle timeout and report an error.
+  auto cfg = fast_server_config();
+  cfg.sndbuf = 16 * 1024;  // the reply stays in the server's own queue
+  cfg.limits.send_high_watermark = 64 * 1024;
+  cfg.limits.send_low_watermark = 16 * 1024;
+  TcpServer server(cfg);
+  server.start();
+
+  RawClient c(server.port());
+  c.hello();
+  ASSERT_TRUE(c.read_until(MsgType::HelloAck));
+  const std::vector<std::uint8_t> payload(200 * 1024, 0x77);
+  auto bytes = encode_frame(MsgType::EchoRequest, 1, payload);
+  const std::vector<std::uint8_t> tail(bytes.end() - 100, bytes.end());
+  bytes.resize(bytes.size() - tail.size());
+  c.send_bytes(bytes);
+  // MSG_MORE holds the tail back until the shutdown, so the end of the request
+  // and the FIN reach the server together.
+  ASSERT_EQ(::send(c.fd(), tail.data(), tail.size(), MSG_NOSIGNAL | MSG_MORE),
+            static_cast<ssize_t>(tail.size()));
+  ASSERT_EQ(::shutdown(c.fd(), SHUT_WR), 0);
+
+  auto reply = c.read_until(MsgType::EchoReply, 3000);
+  ASSERT_TRUE(reply.has_value());
+  EXPECT_EQ(reply->payload, payload);
+  int errors = 0;
+  while (auto f = c.read_frame(2000)) {
+    if (f->type == MsgType::Error) ++errors;
+  }
+  EXPECT_EQ(errors, 0);
+  EXPECT_TRUE(eventually([&] { return server.active_sessions() == 0; }));
+  const auto st = server.stats();
+  EXPECT_GE(st.read_pauses, 1U);
+  EXPECT_EQ(st.timeouts, 0U);
+  EXPECT_EQ(st.forced_closes, 0U);
+  server.shutdown();
+  server.join();
+}
+
 TEST(Backpressure, SlowReaderIsNotTimedOutWhileReadingIsPaused) {
   // While the server is not reading a client (its queue is above the high
   // watermark) the client's heartbeats stay unread in the kernel. A client
