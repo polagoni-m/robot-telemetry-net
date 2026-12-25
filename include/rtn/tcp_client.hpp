@@ -44,6 +44,9 @@ struct ClientConfig {
   ConnLimits limits{};
   bool tcp_nodelay = true;
   bool auto_reconnect = true;
+  /// For tests: called on the loop thread after frames were taken from the
+  /// outbox and before they are in the socket's send queue.
+  std::function<void()> on_outbox_moved;
 };
 
 enum class ClientState { Idle, Connecting, Handshaking, Connected, Backoff, Closing, Stopped };

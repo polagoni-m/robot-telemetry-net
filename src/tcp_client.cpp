@@ -173,11 +173,13 @@ void TcpClient::pump_outbox() {
     bytes.swap(outbox_);
     frames = outbox_frames_;
     outbox_frames_ = 0;
+    // Under the lock: otherwise send() could miss these bytes in both places.
+    if (conn_) socket_queued_.store(conn_->queued_bytes() + bytes.size(), std::memory_order_relaxed);
   }
   if (!conn_ || bytes.empty()) return;
+  if (cfg_.on_outbox_moved) cfg_.on_outbox_moved();
   // Cannot exceed the hard limit: enqueue() already checked outbox + socket queue.
   conn_->enqueue_raw(std::move(bytes), frames);
-  socket_queued_.store(conn_->queued_bytes(), std::memory_order_relaxed);
 }
 
 void TcpClient::connect_now() {

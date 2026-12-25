@@ -271,3 +271,46 @@ TEST(Backpressure, ClientRefusesPayloadAboveMaxPayload) {
   server.shutdown();
   server.join();
 }
+
+TEST(Backpressure, BytesMovingToTheSocketQueueCountAgainstTheHardLimit) {
+  // Frames leave the outbox before they enter the socket queue. A send() in
+  // between must still see them, or it accepts more than the hard limit and
+  // the socket queue later has no room for frames that send() accepted.
+  auto scfg = fast_server_config();
+  scfg.heartbeat_interval = 60000ms;  // only the test's own frames use the outbox
+  scfg.idle_timeout = 60000ms;
+  TcpServer server(scfg);
+  server.start();
+  auto cfg = fast_client_config(server.port());
+  cfg.heartbeat_interval = 60000ms;
+  cfg.idle_timeout = 60000ms;
+  cfg.limits.send_hard_limit = 64 * 1024;
+  const std::vector<std::uint8_t> payload(40 * 1024, 0x42);  // two do not fit
+  TcpClient* self = nullptr;
+  std::atomic<int> refused{0};
+  std::atomic<int> accepted{0};
+  std::atomic<bool> armed{false};
+  cfg.on_outbox_moved = [&] {
+    if (!armed.exchange(false)) return;
+    if (self->send(MsgType::EchoRequest, payload)) {
+      ++accepted;
+    } else {
+      ++refused;
+    }
+  };
+  TcpClient client(cfg);
+  self = &client;
+  client.start();
+  ASSERT_TRUE(client.wait_for_state(ClientState::Connected, 3000ms));
+  for (int i = 1; i <= 20; ++i) {
+    armed = true;
+    ASSERT_TRUE(client.send(MsgType::EchoRequest, payload));
+    ASSERT_TRUE(eventually([&] { return refused + accepted == i && !armed; }));
+    ASSERT_TRUE(eventually([&] { return server.stats().echoes >= static_cast<std::uint64_t>(i); }));
+  }
+  EXPECT_EQ(accepted, 0);
+  EXPECT_EQ(refused, 20);
+  client.stop();
+  server.shutdown();
+  server.join();
+}
