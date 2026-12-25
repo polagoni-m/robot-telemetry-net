@@ -309,8 +309,9 @@ bool TcpServer::do_flush(Session& s) {
   }
   if (s.read_paused && s.conn.below_low_watermark()) {
     s.read_paused = false;
-    // Frames that arrived before the pause are still in the decoder.
-    if (s.conn.has_buffered_input() && !process_frames(s)) return false;
+    // Frames that arrived before the pause are still in the decoder, and a peer
+    // that half-closed can be closed now that its last reply is on the way.
+    if ((s.peer_eof || s.conn.has_buffered_input()) && !process_frames(s)) return false;
   }
   if (s.state == SessionState::Closing && !s.conn.wants_write()) {
     // Everything is sent: half-close and wait for the peer's FIN (lingering close).

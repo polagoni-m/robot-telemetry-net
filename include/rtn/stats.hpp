@@ -8,8 +8,10 @@
 
 namespace rtn {
 
-/// CLOCK_MONOTONIC in nanoseconds. Comparable across processes and network
-/// namespaces on the same host (one kernel clock), not across hosts.
+/// CLOCK_MONOTONIC_RAW in nanoseconds: not slewed by time synchronisation, which
+/// can make CLOCK_MONOTONIC run off by several percent (seen under WSL 2).
+/// Comparable across processes and network namespaces on the same host (one
+/// kernel clock), not across hosts.
 std::uint64_t mono_ns();
 
 struct LatencySummary {

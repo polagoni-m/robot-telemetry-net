@@ -83,11 +83,12 @@ void TelemetryReceiver::on_datagram(const std::uint8_t* data, std::size_t n, std
     ++bad_;
     return;
   }
-  const auto verdict = tracker_.on_packet(s->seq);
-  if (verdict != SeqTracker::Verdict::Duplicate && now_ns >= s->t_send_ns) {
+  using Verdict = StreamTracker::Verdict;
+  const Verdict verdict = tracker_.on_packet(s->seq, s->t_send_ns, now_ns);
+  if (verdict != Verdict::Duplicate && verdict != Verdict::OtherSession && now_ns >= s->t_send_ns) {
     latency_.add_ns(now_ns - s->t_send_ns);
   }
-  if (!last_ || seq_less(last_->seq, s->seq)) last_ = *s;
+  if (StreamTracker::is_newest(verdict)) last_ = *s;
 }
 
 ReceiverStats TelemetryReceiver::stats() const {

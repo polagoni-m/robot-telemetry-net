@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <time.h>
 
 #include "rtn/stats.hpp"
 
@@ -42,4 +43,17 @@ TEST(Clock, Monotonic) {
   const auto a = mono_ns();
   const auto b = mono_ns();
   EXPECT_LE(a, b);
+}
+
+TEST(Clock, ReadsTheRawMonotonicClock) {
+  const auto raw = [] {
+    timespec ts{};
+    ::clock_gettime(CLOCK_MONOTONIC_RAW, &ts);
+    return static_cast<std::uint64_t>(ts.tv_sec) * 1'000'000'000ULL + static_cast<std::uint64_t>(ts.tv_nsec);
+  };
+  const auto before = raw();
+  const auto t = mono_ns();
+  const auto after = raw();
+  EXPECT_LE(before, t);
+  EXPECT_LE(t, after);
 }

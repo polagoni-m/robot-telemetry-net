@@ -52,7 +52,8 @@ struct ReceiverStats {
   LatencySummary one_way;         // valid only when sender and receiver share a clock
 };
 
-/// Receives telemetry, validates it and keeps loss/reorder/dup and delay stats.
+/// Receives one telemetry stream, validates it and keeps loss/reorder/dup and
+/// delay stats. Follows a restarted sender (see StreamTracker).
 class TelemetryReceiver {
  public:
   explicit TelemetryReceiver(const std::string& bind_addr = "0.0.0.0", std::uint16_t port = 0,
@@ -64,13 +65,14 @@ class TelemetryReceiver {
   void on_datagram(const std::uint8_t* data, std::size_t n, std::uint64_t now_ns);
 
   ReceiverStats stats() const;
+  /// Newest sample of the current session; late packets never replace it.
   std::optional<TelemetrySample> last() const { return last_; }
   std::uint16_t port() const { return local_port(fd_.get()); }
   int fd() const { return fd_.get(); }
 
  private:
   Fd fd_;
-  SeqTracker tracker_;
+  StreamTracker tracker_;
   LatencyRecorder latency_;
   std::uint64_t datagrams_ = 0;
   std::uint64_t bad_ = 0;
