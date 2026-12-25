@@ -369,47 +369,37 @@ std::shared_ptr<Segment> create_topic(const std::string& name, RingKind kind, st
   return seg;
 }
 
+/// Open a topic. Returns nullptr if the name does not exist or the object is
+/// not (yet) a complete topic.
+std::shared_ptr<Segment> try_open(const std::string& name) {
+  const int raw = ::shm_open(name.c_str(), O_RDWR | O_CLOEXEC, 0);
+  if (raw < 0) {
+    if (errno == ENOENT) return nullptr;
+    throw_errno("shm_open " + name);
+  }
+  const Fd fd(raw);  // a mapping keeps the object alive after the close
+  struct stat st {};
+  if (::fstat(raw, &st) != 0 || static_cast<std::size_t>(st.st_size) < sizeof(Control)) return nullptr;
+  // Peek at the header first; the full size is only known once it is valid.
+  void* p = ::mmap(nullptr, sizeof(Control), PROT_READ, MAP_SHARED, raw, 0);
+  if (p == MAP_FAILED) throw_errno("mmap " + name);
+  const auto* c = static_cast<const Control*>(p);
+  const bool ready = c->magic.load(std::memory_order_acquire) == kMagic;
+  const std::uint32_t version = c->version;
+  const std::uint64_t total = c->total_size;
+  ::munmap(p, sizeof(Control));
+  if (!ready) return nullptr;
+  if (version != kLayoutVersion || total != static_cast<std::uint64_t>(st.st_size))
+    throw std::runtime_error(name + ": incompatible shared-memory layout");
+  return map_fd(raw, total);
+}
+
 /// Open a topic, waiting up to timeout_ms for it to appear.
 std::shared_ptr<Segment> open_existing(const std::string& name, int timeout_ms) {
   const std::uint64_t deadline =
       mono_ns() + static_cast<std::uint64_t>(std::max(timeout_ms, 0)) * std::uint64_t{1'000'000};
   for (;;) {
-    const int fd = ::shm_open(name.c_str(), O_RDWR | O_CLOEXEC, 0);
-    if (fd >= 0) {
-      struct stat st {};
-      const bool sized = ::fstat(fd, &st) == 0 && static_cast<std::size_t>(st.st_size) >= sizeof(Control);
-      if (sized) {
-        // Peek at the header first; the full size is only known once it is valid.
-        void* p = ::mmap(nullptr, sizeof(Control), PROT_READ, MAP_SHARED, fd, 0);
-        if (p == MAP_FAILED) {
-          ::close(fd);
-          throw_errno("mmap " + name);
-        }
-        const auto* c = static_cast<const Control*>(p);
-        const bool ready = c->magic.load(std::memory_order_acquire) == kMagic;
-        const std::uint32_t version = c->version;
-        const std::uint64_t total = c->total_size;
-        ::munmap(p, sizeof(Control));
-        if (ready) {
-          if (version != kLayoutVersion || total != static_cast<std::uint64_t>(st.st_size)) {
-            ::close(fd);
-            throw std::runtime_error(name + ": incompatible shared-memory layout");
-          }
-          std::shared_ptr<Segment> seg;
-          try {
-            seg = map_fd(fd, total);
-          } catch (...) {
-            ::close(fd);
-            throw;
-          }
-          ::close(fd);  // the mapping keeps the object alive
-          return seg;
-        }
-      }
-      ::close(fd);
-    } else if (errno != ENOENT) {
-      throw_errno("shm_open " + name);
-    }
+    if (auto seg = try_open(name)) return seg;
     if (mono_ns() >= deadline) throw std::runtime_error(name + ": topic not found (no publisher)");
     std::this_thread::sleep_for(std::chrono::milliseconds(2));
   }
@@ -464,14 +454,26 @@ ShmPublisher::ShmPublisher(const std::string& topic, const TopicConfig& cfg, Wai
   if (max_subs == 0 || max_subs > 1024) throw std::invalid_argument("max_subscribers must be in [1, 1024]");
   const auto payload = static_cast<std::uint32_t>(round_up(cfg.slot_payload, kLine));
 
-  seg_ = create_topic(name_, cfg.kind, cfg.slot_count, payload, max_subs);
-  if (seg_) return;
+  const std::uint64_t deadline = mono_ns() + std::uint64_t{1'000'000'000};
+  for (;;) {
+    seg_ = create_topic(name_, cfg.kind, cfg.slot_count, payload, max_subs);
+    if (seg_) return;
+    // The name exists: take the topic over if its publisher is gone.
+    seg_ = try_open(name_);
+    if (seg_ && take_over(cfg.kind, cfg.slot_count, payload, max_subs)) return;
+    // The name disappeared while we looked at it: start again.
+    seg_.reset();
+    if (mono_ns() >= deadline)
+      throw std::runtime_error(name_ + ": exists but is not a complete topic (remove it first)");
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+}
 
-  // The name exists: take it over if its publisher is gone.
-  seg_ = open_existing(name_, 1000);
+bool ShmPublisher::take_over(RingKind kind, std::uint32_t slot_count, std::uint32_t payload,
+                             std::uint32_t max_subs) {
   Control& c = seg_->ctl();
-  if (c.kind != static_cast<std::uint32_t>(cfg.kind) || c.slot_count != cfg.slot_count ||
-      c.slot_payload != payload || c.max_subs != max_subs) {
+  if (c.kind != static_cast<std::uint32_t>(kind) || c.slot_count != slot_count || c.slot_payload != payload ||
+      c.max_subs != max_subs) {
     throw std::runtime_error(name_ + ": exists with a different geometry (remove it first)");
   }
   pid_t old = c.publisher_pid.load(std::memory_order_acquire);
@@ -479,6 +481,12 @@ ShmPublisher::ShmPublisher(const std::string& topic, const TopicConfig& cfg, Wai
     throw std::runtime_error(name_ + ": already has a live publisher (pid " + std::to_string(old) + ")");
   if (!c.publisher_pid.compare_exchange_strong(old, ::getpid(), std::memory_order_acq_rel))
     throw std::runtime_error(name_ + ": another publisher took the topic first");
+  // A closing publisher unlinks the name before it gives up the pid, so if it
+  // did, that is visible here. Nobody could find a topic without a name.
+  if (!names_segment(name_, *seg_)) {
+    c.publisher_pid.store(0, std::memory_order_release);
+    return false;
+  }
   c.generation.fetch_add(1, std::memory_order_acq_rel);
   c.heartbeat_ns.store(mono_ns(), std::memory_order_relaxed);
   // Anything a dead publisher wrote beyond write_pos was never committed and
@@ -486,17 +494,20 @@ ShmPublisher::ShmPublisher(const std::string& topic, const TopicConfig& cfg, Wai
   pos_ = c.write_pos.load(std::memory_order_acquire);
   next_seq_ = c.next_seq.load(std::memory_order_acquire);
   cached_read_ = c.read_pos.load(std::memory_order_acquire);
+  return true;
 }
 
 ShmPublisher::~ShmPublisher() {
   if (!seg_) return;
   Control& c = seg_->ctl();
+  // Unlink while the topic is still ours: once the pid is 0 another publisher
+  // may take the topic over, and its name must stay. Only unlink if the name
+  // still refers to this segment.
+  if (unlink_on_close_ && names_segment(name_, *seg_)) ::shm_unlink(name_.c_str());
   c.publisher_pid.store(0, std::memory_order_release);
   // Wake sleepers so they can notice the publisher is gone.
   c.data_futex.fetch_add(1, std::memory_order_seq_cst);
   futex_wake_all(c.data_futex);
-  // Only unlink if the name still refers to this segment.
-  if (unlink_on_close_ && names_segment(name_, *seg_)) ::shm_unlink(name_.c_str());
 }
 
 std::uint64_t ShmPublisher::generation() const {

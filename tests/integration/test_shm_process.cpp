@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <memory>
 #include <random>
 #include <string>
 #include <thread>
@@ -279,4 +280,42 @@ TEST(ShmProcess, PublisherKilledDuringCreationLeavesNoTopic) {
     ADD_FAILURE() << e.what();
     unlink_topic(t);
   }
+}
+
+TEST(ShmProcess, ClosingPublisherNeverUnlinksItsSuccessor) {
+  // One publisher closes while the next one waits for the topic. Whichever
+  // way the two interleave, the new publisher's topic must have its name.
+  const std::string t = topic("handover");
+  TopicConfig cfg;
+  cfg.slot_count = 8;
+  cfg.slot_payload = 64;
+  int nameless = 0;
+  constexpr int kRounds = 500;
+  for (int r = 0; r < kRounds; ++r) {
+    auto old_pub = std::make_unique<ShmPublisher>(t, cfg);
+    std::unique_ptr<ShmPublisher> next;
+    std::atomic<bool> trying{false};
+    std::thread successor([&] {
+      const std::uint64_t deadline = mono_ns() + 5'000'000'000ULL;
+      while (!next && mono_ns() < deadline) {
+        try {
+          next = std::make_unique<ShmPublisher>(t, cfg);
+        } catch (const std::runtime_error&) {  // still has a live publisher
+        }
+        trying = true;
+      }
+    });
+    while (!trying) std::this_thread::yield();
+    old_pub.reset();
+    successor.join();
+    ASSERT_TRUE(next) << "round " << r;
+    try {
+      ShmSubscriber sub(t);
+      EXPECT_EQ(sub.publisher_state(), PublisherState::Alive);
+    } catch (const std::runtime_error&) {
+      ++nameless;
+    }
+  }
+  EXPECT_EQ(nameless, 0) << "of " << kRounds;
+  EXPECT_FALSE(unlink_topic(t));  // the last publisher removed the name itself
 }

@@ -121,6 +121,8 @@ class ShmPublisher {
   const PublisherStats& stats() const { return stats_; }
 
  private:
+  /// Take over seg_ if its publisher is gone. False: the topic lost its name.
+  bool take_over(RingKind kind, std::uint32_t slot_count, std::uint32_t payload, std::uint32_t max_subs);
   PublishResult publish_spsc(const std::uint8_t* p, std::size_t len, std::uint32_t frags,
                              std::int64_t timeout_ns);
   void publish_broadcast(const std::uint8_t* p, std::size_t len, std::uint32_t frags);
