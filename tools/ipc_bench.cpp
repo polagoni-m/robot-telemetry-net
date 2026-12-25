@@ -10,7 +10,7 @@
 // CRC is not computed on any path, so the numbers are transport cost only.
 //
 // --mode latency     ping-pong: A sends, B echoes, A records the round trip
-//                    (CLOCK_MONOTONIC stamped in the payload). One in flight.
+//                    (CLOCK_MONOTONIC_RAW stamped in the payload). One in flight.
 // --mode throughput  A streams as fast as the transport accepts; B counts
 //                    messages and bytes and reports loss (only UDP can lose).
 //

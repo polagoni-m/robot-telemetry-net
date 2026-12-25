@@ -140,7 +140,7 @@ enum class RecvStatus { Message, Timeout };
 
 struct MessageInfo {
   std::uint64_t seq = 0;          // publisher's message sequence number (from 0)
-  std::uint64_t t_pub_ns = 0;     // CLOCK_MONOTONIC at publish
+  std::uint64_t t_pub_ns = 0;     // CLOCK_MONOTONIC_RAW at publish
   std::uint64_t lost_before = 0;  // messages skipped since the previous one (Broadcast overrun)
   std::uint64_t generation = 0;   // publisher generation current when it was read
 };

@@ -71,7 +71,7 @@ struct TopicDef {
 
 struct Record {
   std::uint16_t topic_id = 0;
-  std::uint64_t t_recv_ns = 0;  // recorder CLOCK_MONOTONIC when captured
+  std::uint64_t t_recv_ns = 0;  // recorder CLOCK_MONOTONIC_RAW when captured
   std::uint64_t t_pub_ns = 0;   // source timestamp (shm publish time, UDP t_send), 0 if unknown
   std::uint64_t seq = 0;        // source sequence number
   const std::uint8_t* data = nullptr;

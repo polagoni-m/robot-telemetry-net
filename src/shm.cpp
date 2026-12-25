@@ -88,7 +88,7 @@ struct alignas(kLine) Control {
   // Line 1: publisher-owned.
   alignas(kLine) A64 write_pos;  // slots committed so far
   A64 next_seq;                  // next message sequence number
-  A64 heartbeat_ns;              // CLOCK_MONOTONIC of the last publish/heartbeat
+  A64 heartbeat_ns;              // CLOCK_MONOTONIC_RAW of the last publish/heartbeat
   A64 generation;                // +1 each time a publisher takes the topic
   APid publisher_pid;            // 0 = no publisher (closed cleanly)
   // Line 2: "data available" futex.
