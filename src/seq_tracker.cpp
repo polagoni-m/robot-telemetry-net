@@ -20,7 +20,22 @@ void SeqTracker::reset() {
   started_ = false;
   highest_seq_ = 0;
   highest_ = lowest_ = 0;
+  closed_expected_ = 0;
   s_ = SeqStats{};
+}
+
+void SeqTracker::begin_session() {
+  if (!started_) return;
+  closed_expected_ += highest_ - lowest_ + 1;
+  std::fill(bits_.begin(), bits_.end(), 0);
+  started_ = false;
+  ++s_.restarts;
+}
+
+SeqTracker::Verdict SeqTracker::count_other_session() {
+  ++s_.received;
+  ++s_.other_session;
+  return Verdict::OtherSession;
 }
 
 bool SeqTracker::test(std::uint64_t pos) const {
@@ -90,11 +105,54 @@ SeqTracker::Verdict SeqTracker::on_packet(std::uint32_t seq) {
 
 SeqStats SeqTracker::stats() const {
   SeqStats out = s_;
-  if (started_) {
-    out.expected = highest_ - lowest_ + 1;
-    out.lost = out.expected > out.unique ? out.expected - out.unique : 0;
-  }
+  out.expected = closed_expected_ + (started_ ? highest_ - lowest_ + 1 : 0);
+  out.lost = out.expected > out.unique ? out.expected - out.unique : 0;
   return out;
+}
+
+StreamTracker::Verdict StreamTracker::start_session(const Stamp& p, std::uint64_t now_ns) {
+  if (started_) tracker_.begin_session();
+  started_ = true;
+  first_ = newest_ = p;
+  newest_arrival_ = now_ns;
+  held_count_ = 0;
+  return tracker_.on_packet(p.seq);
+}
+
+StreamTracker::Verdict StreamTracker::on_packet(std::uint32_t seq, std::uint64_t t_send_ns,
+                                                std::uint64_t now_ns) {
+  const Stamp p{seq, t_send_ns};
+  if (!started_) return start_session(p, now_ns);
+  const bool ahead = seq_less(newest_.seq, seq);
+
+  // How much later (> 0) or earlier (< 0) than the newest packet this one
+  // arrived, relative to its send time. Modular arithmetic, so any clock works.
+  const auto shift = static_cast<std::int64_t>((now_ns - newest_arrival_) - (t_send_ns - newest_.t_send));
+  if (shift < -kMaxDelayNs || (t_send_ns < newest_.t_send && shift > kMaxDelayNs)) {
+    const bool rising = held_count_ > 0 && seq_less(held_.seq, seq) && t_send_ns > held_.t_send;
+    held_count_ = rising ? held_count_ + 1 : 1;
+    held_ = p;
+    if (held_count_ < kConfirmPackets) return tracker_.count_other_session();
+    if (!ahead || t_send_ns < newest_.t_send) {
+      previous_end_ = 0;  // another clock: not comparable with the new send times
+      return start_session(p, now_ns);
+    }
+    // Later in both seq and send time: the same session after the local clock
+    // stood still (receiver suspended). Carry on below.
+  } else if (!ahead && t_send_ns > newest_.t_send) {
+    previous_end_ = newest_.t_send;
+    return start_session(p, now_ns);
+  }
+
+  const bool before_session = (previous_end_ != 0 && t_send_ns <= previous_end_) ||
+                              (t_send_ns < first_.t_send && !seq_less(seq, first_.seq));
+  if ((ahead && t_send_ns < newest_.t_send) || before_session) return tracker_.count_other_session();
+  if (ahead) {
+    newest_ = p;
+    newest_arrival_ = now_ns;
+    held_count_ = 0;
+  }
+  return tracker_.on_packet(seq);
 }
 
 }  // namespace rtn

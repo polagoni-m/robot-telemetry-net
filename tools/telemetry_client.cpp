@@ -41,15 +41,18 @@ void usage() {
 }
 
 std::string seq_json(const SeqStats& s) {
-  char buf[400];
+  char buf[512];
   std::snprintf(buf, sizeof buf,
                 "{\"received\":%llu,\"unique\":%llu,\"expected\":%llu,\"lost\":%llu,\"loss_pct\":%.4f,"
-                "\"reordered\":%llu,\"duplicates\":%llu,\"too_old\":%llu,\"max_reorder_distance\":%llu}",
+                "\"reordered\":%llu,\"duplicates\":%llu,\"too_old\":%llu,\"max_reorder_distance\":%llu,"
+                "\"restarts\":%llu,\"other_session\":%llu}",
                 static_cast<unsigned long long>(s.received), static_cast<unsigned long long>(s.unique),
                 static_cast<unsigned long long>(s.expected), static_cast<unsigned long long>(s.lost),
                 100.0 * s.loss_ratio(), static_cast<unsigned long long>(s.reordered),
                 static_cast<unsigned long long>(s.duplicates), static_cast<unsigned long long>(s.too_old),
-                static_cast<unsigned long long>(s.max_reorder_distance));
+                static_cast<unsigned long long>(s.max_reorder_distance),
+                static_cast<unsigned long long>(s.restarts),
+                static_cast<unsigned long long>(s.other_session));
   return buf;
 }
 

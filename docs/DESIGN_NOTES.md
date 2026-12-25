@@ -95,6 +95,16 @@ $$\text{expected} = p_{max} - p_{min} + 1, \qquad \text{lost} = \text{expected} 
 A packet with $\Delta = 0$, or with $\Delta < 0$ whose bit is already set, is a duplicate; $\Delta < 0$ with the bit
 clear is reordered; $|\Delta| \ge 4096$ backwards is "too old".
 
+**Sender restart** ([`src/seq_tracker.cpp`](../src/seq_tracker.cpp), `StreamTracker::on_packet`). With $(s, t)$ the
+sequence number and send time of a packet and $(s_h, t_h)$ those of the highest packet of the session, send times never
+decrease with the sequence number inside one session, so
+
+$$\Delta(s, s_h) \le 0 \ \wedge\ t > t_h \Rightarrow \text{new session}, \qquad
+\Delta(s, s_h) > 0 \ \wedge\ t < t_h \Rightarrow \text{late packet of the previous session}$$
+
+`expected` and `lost` are summed over sessions. A send-time jump of more than 5 s against the receiver's clock (a
+rebooted sender) needs three packets in rising order before the receiver switches.
+
 **Reconnect backoff with jitter** ([`src/backoff.cpp`](../src/backoff.cpp), `Backoff::ceiling`, `Backoff::next`),
 attempt $k$, defaults $c_0 = 100$ ms, multiplier 2, cap 5000 ms, jitter $j = 0.5$:
 

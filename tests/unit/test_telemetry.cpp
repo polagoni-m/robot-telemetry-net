@@ -84,3 +84,30 @@ TEST(Telemetry, ReceiverCountsBadPacketsAndLatency) {
   ASSERT_TRUE(r.last().has_value());
   EXPECT_EQ(r.last()->seq, 9U);
 }
+
+TEST(Telemetry, ReceiverShowsTheRestartedSenderAndIgnoresItsOldPackets) {
+  TelemetryReceiver r("127.0.0.1", 0);
+  const auto packet = [](std::uint32_t seq, std::uint64_t t_send_ns, float x, std::uint16_t status) {
+    TelemetrySample s;
+    s.seq = seq;
+    s.t_send_ns = t_send_ns;
+    s.x = x;
+    s.status = status;
+    return encode_telemetry(s);
+  };
+  const auto feed = [&](const Packet& p, std::uint64_t now) { r.on_datagram(p.data(), p.size(), now); };
+  for (std::uint32_t i = 0; i < 500; ++i)
+    feed(packet(i, 1'000'000 + i * 1000, 5.0F, 1), 1'000'500 + i * 1000);
+  feed(packet(0, 2'000'000, 0.0F, 0), 2'000'500);
+  ASSERT_TRUE(r.last().has_value());
+  EXPECT_EQ(r.last()->seq, 0U);
+  EXPECT_EQ(r.last()->x, 0.0F);
+  EXPECT_EQ(r.last()->status, 0);
+  feed(packet(499, 1'499'000, 5.0F, 1), 2'000'600);  // duplicate from the previous run
+  EXPECT_EQ(r.last()->status, 0);
+  feed(packet(1, 2'001'000, 0.5F, 1), 2'001'500);
+  EXPECT_EQ(r.last()->x, 0.5F);
+  EXPECT_EQ(r.last()->status, 1);
+  EXPECT_EQ(r.stats().seq.lost, 0U);
+  EXPECT_EQ(r.stats().one_way.count, 502U);
+}

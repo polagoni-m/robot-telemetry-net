@@ -112,7 +112,7 @@ Fixed 64 bytes (one sample per datagram, never IP-fragmented), big-endian:
 | 2 | 1 | `version` | `1` |
 | 3 | 1 | `kind` | 1 = telemetry, 2 = discovery announce |
 | 4 | 4 | `source_id` | robot id |
-| 8 | 4 | `seq` | per stream, wraps at 2^32 |
+| 8 | 4 | `seq` | per stream, starts at 0 when the sender starts, wraps at 2^32 |
 | 12 | 4 | reserved | 0 |
 | 16 | 8 | `t_send_ns` | sender `CLOCK_MONOTONIC` (one-way delay is only meaningful on one host) |
 | 24 | 16 | `x, y, z, yaw` | f32 IEEE-754 bits, big-endian |
@@ -142,6 +142,8 @@ Serialization never casts buffers to structs: every field is written and read wi
 **Graceful shutdown.** `shutdown()` stops accepting, sends BYE to every client and flushes; each session then half-closes (`shutdown(SHUT_WR)`) and reads until the peer's FIN before closing. Closing with unread input would make Linux send an RST, which can destroy the BYE or ERROR the peer has not read yet. Every closing stage has a 1 s grace deadline, so a peer that never answers cannot hold the server open. A client that half-closes (`shutdown(SHUT_WR)` after its last request) is not dropped on EOF: the server answers every complete frame it received, flushes the replies, and then takes the same lingering-close path. The listener uses `SO_REUSEADDR` so a restarted server can bind while old connections sit in `TIME_WAIT`.
 
 **UDP for telemetry, TCP for commands.** Telemetry is periodic and latest-value-wins: a retransmitted old pose is worth less than the next one, and on TCP one lost segment would stall all later samples (head-of-line blocking; see the RTO-sized command latencies under loss in the netem results). Commands must arrive once and in order, so they stay on TCP with an application-level ack. A burst of telemetry loss can never delay an e-stop. The receiver measures what the network did instead of hiding it: a 32-bit sequence number is unwrapped with serial-number arithmetic (RFC 1982) and a 4096-entry bitmap window separates late (reordered) packets from duplicates.
+
+**Following a restarted sender.** A robot process that restarts numbers its telemetry from 0 again. The receiver recognises this from the send timestamp that every packet already carries, so the 64-byte format has no session field and stays compatible with senders that write 0 in the reserved bytes. Within one session a higher sequence number never has an earlier send time, and `CLOCK_MONOTONIC` keeps running when only the process restarts. A packet that is not ahead in sequence but was sent later therefore starts a new session, and its pose and e-stop bit are used at once. Late or duplicated packets from the previous session have earlier send times, so they are ignored and counted as `other_session`. Loss is summed per session, so the jump back to 0 is not counted as loss; `restarts` counts the sessions after the first. If the sender's machine reboots, its clock restarts too: when send times jump by more than 5 s against the local clock, the receiver switches after three such packets in rising order. If the first packet received after a restart already has a higher sequence number than the previous session reached, the pose still updates but the jump is counted as a gap. One receiver follows one stream.
 
 
 ## How to run
