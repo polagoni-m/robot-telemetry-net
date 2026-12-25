@@ -1,187 +1,205 @@
 Test project <repo>/build-asan
-      Start 82: Backpressure.SlowReaderIsNotTimedOutWhileReadingIsPaused
-      Start 88: ServerProcess.PoseAndEstopFollowARestartedServer
- 1/89 Test #88: ServerProcess.PoseAndEstopFollowARestartedServer ...........................   Passed    2.26 sec
+      Start 87: Backpressure.SlowReaderIsNotTimedOutWhileReadingIsPaused
+      Start 96: ServerProcess.PoseAndEstopFollowARestartedServer
+ 1/98 Test #96: ServerProcess.PoseAndEstopFollowARestartedServer ...........................   Passed    2.07 sec
       Start 22: FrameFuzz.RandomSplitsAlwaysReassemble
- 2/89 Test #82: Backpressure.SlowReaderIsNotTimedOutWhileReadingIsPaused ...................   Passed    3.64 sec
-      Start 69: Reconnect.BacksOffInsteadOfSpinning
- 3/89 Test #22: FrameFuzz.RandomSplitsAlwaysReassemble .....................................   Passed    1.44 sec
-      Start 60: TcpServer.SilentClientIsTimedOut
- 4/89 Test #60: TcpServer.SilentClientIsTimedOut ...........................................   Passed    0.90 sec
-      Start 70: Reconnect.HeartbeatTimeoutDetectsDeadServer
- 5/89 Test #69: Reconnect.BacksOffInsteadOfSpinning ........................................   Passed    1.03 sec
-      Start 77: Backpressure.ServerStopsReadingFromClientThatDoesNotRead
- 6/89 Test #77: Backpressure.ServerStopsReadingFromClientThatDoesNotRead ...................   Passed    0.73 sec
-      Start 79: Backpressure.ClientSendRefusesWhenQueueIsFull
- 7/89 Test #70: Reconnect.HeartbeatTimeoutDetectsDeadServer ................................   Passed    0.82 sec
-      Start 63: TcpServer.LargeEchoSurvivesPartialWrites
- 8/89 Test #79: Backpressure.ClientSendRefusesWhenQueueIsFull ..............................   Passed    0.59 sec
-      Start 78: Backpressure.BroadcastToStuckClientHitsHardLimitAndDropsIt
- 9/89 Test #63: TcpServer.LargeEchoSurvivesPartialWrites ...................................   Passed    0.59 sec
-      Start 68: Reconnect.ClientReconnectsAfterServerRestart
-10/89 Test #68: Reconnect.ClientReconnectsAfterServerRestart ...............................   Passed    0.43 sec
-      Start 58: TcpServer.HandshakeEchoCommandHeartbeat
-11/89 Test #78: Backpressure.BroadcastToStuckClientHitsHardLimitAndDropsIt .................   Passed    0.64 sec
-      Start 71: Reconnect.ManyClientsSurviveRestart
-12/89 Test #58: TcpServer.HandshakeEchoCommandHeartbeat ....................................   Passed    0.43 sec
-      Start 67: TcpClientStop.EveryCommandSentBeforeStopIsExecuted
-13/89 Test #71: Reconnect.ManyClientsSurviveRestart ........................................   Passed    0.47 sec
-      Start 62: TcpServer.SequenceGapIsRejected
-14/89 Test #67: TcpClientStop.EveryCommandSentBeforeStopIsExecuted .........................   Passed    0.54 sec
-      Start 64: TcpServer.GracefulShutdownSendsByeAndExits
-15/89 Test #62: TcpServer.SequenceGapIsRejected ............................................   Passed    0.34 sec
-      Start 61: TcpServer.FirstFrameMustBeHello
-16/89 Test #64: TcpServer.GracefulShutdownSendsByeAndExits .................................   Passed    0.34 sec
-      Start 73: Malformed.BadCrcGetsErrorFrameThenClose
-17/89 Test #61: TcpServer.FirstFrameMustBeHello ............................................   Passed    0.33 sec
-      Start 74: Malformed.OversizeLengthIsRejectedWithoutWaitingForPayload
-18/89 Test #73: Malformed.BadCrcGetsErrorFrameThenClose ....................................   Passed    0.31 sec
-      Start 59: TcpServer.ManyClientsConcurrently
-19/89 Test #74: Malformed.OversizeLengthIsRejectedWithoutWaitingForPayload .................   Passed    0.31 sec
-      Start 86: Udp.ServerStreamsToSubscribedClient
-20/89 Test #86: Udp.ServerStreamsToSubscribedClient ........................................   Passed    0.24 sec
+ 2/98 Test #22: FrameFuzz.RandomSplitsAlwaysReassemble .....................................   Passed    0.77 sec
+      Start 74: Reconnect.BacksOffInsteadOfSpinning
+ 3/98 Test #87: Backpressure.SlowReaderIsNotTimedOutWhileReadingIsPaused ...................   Passed    3.57 sec
+      Start 65: TcpServer.SilentClientIsTimedOut
+ 4/98 Test #74: Reconnect.BacksOffInsteadOfSpinning ........................................   Passed    1.02 sec
+      Start 75: Reconnect.HeartbeatTimeoutDetectsDeadServer
+ 5/98 Test #65: TcpServer.SilentClientIsTimedOut ...........................................   Passed    0.87 sec
+      Start 82: Backpressure.ServerStopsReadingFromClientThatDoesNotRead
+ 6/98 Test #75: Reconnect.HeartbeatTimeoutDetectsDeadServer ................................   Passed    0.80 sec
+      Start 84: Backpressure.ClientSendRefusesWhenQueueIsFull
+ 7/98 Test #82: Backpressure.ServerStopsReadingFromClientThatDoesNotRead ...................   Passed    0.63 sec
+      Start 68: TcpServer.LargeEchoSurvivesPartialWrites
+ 8/98 Test #84: Backpressure.ClientSendRefusesWhenQueueIsFull ..............................   Passed    0.55 sec
+      Start 83: Backpressure.BroadcastToStuckClientHitsHardLimitAndDropsIt
+ 9/98 Test #68: TcpServer.LargeEchoSurvivesPartialWrites ...................................   Passed    0.52 sec
+      Start 76: Reconnect.ManyClientsSurviveRestart
+10/98 Test #83: Backpressure.BroadcastToStuckClientHitsHardLimitAndDropsIt .................   Passed    0.50 sec
+      Start 73: Reconnect.ClientReconnectsAfterServerRestart
+11/98 Test #76: Reconnect.ManyClientsSurviveRestart ........................................   Passed    0.39 sec
+      Start 63: TcpServer.HandshakeEchoCommandHeartbeat
+12/98 Test #73: Reconnect.ClientReconnectsAfterServerRestart ...............................   Passed    0.39 sec
+      Start 72: TcpClientStop.EveryCommandSentBeforeStopIsExecuted
+13/98 Test #72: TcpClientStop.EveryCommandSentBeforeStopIsExecuted .........................   Passed    0.15 sec
+      Start 64: TcpServer.ManyClientsConcurrently
+14/98 Test #63: TcpServer.HandshakeEchoCommandHeartbeat ....................................   Passed    0.40 sec
+      Start 69: TcpServer.GracefulShutdownSendsByeAndExits
+15/98 Test #64: TcpServer.ManyClientsConcurrently ..........................................   Passed    0.23 sec
+      Start 67: TcpServer.SequenceGapIsRejected
+16/98 Test #69: TcpServer.GracefulShutdownSendsByeAndExits .................................   Passed    0.31 sec
+      Start 66: TcpServer.FirstFrameMustBeHello
+17/98 Test #67: TcpServer.SequenceGapIsRejected ............................................   Passed    0.30 sec
+      Start 78: Malformed.BadCrcGetsErrorFrameThenClose
+18/98 Test #66: TcpServer.FirstFrameMustBeHello ............................................   Passed    0.30 sec
+      Start 79: Malformed.OversizeLengthIsRejectedWithoutWaitingForPayload
+19/98 Test #78: Malformed.BadCrcGetsErrorFrameThenClose ....................................   Passed    0.31 sec
+      Start 94: Udp.ServerStreamsToSubscribedClient
+20/98 Test #79: Malformed.OversizeLengthIsRejectedWithoutWaitingForPayload .................   Passed    0.30 sec
       Start 23: FrameFuzz.CorruptionIsDetectedNeverMisdelivered
-21/89 Test #59: TcpServer.ManyClientsConcurrently ..........................................   Passed    0.24 sec
-      Start 89: ServerProcess.RobotStopsWhenItsDriverDisconnects
-22/89 Test #89: ServerProcess.RobotStopsWhenItsDriverDisconnects ...........................   Passed    0.14 sec
-      Start 80: Backpressure.HalfClosedClientStillGetsEveryReply
-23/89 Test #23: FrameFuzz.CorruptionIsDetectedNeverMisdelivered ............................   Passed    0.19 sec
-      Start 66: TcpClientStop.CommandsStillInTheKernelReachASlowServer
-24/89 Test #66: TcpClientStop.CommandsStillInTheKernelReachASlowServer .....................   Passed    0.10 sec
-      Start 84: Backpressure.BytesMovingToTheSocketQueueCountAgainstTheHardLimit
-25/89 Test #80: Backpressure.HalfClosedClientStillGetsEveryReply ...........................   Passed    0.16 sec
-      Start 81: Backpressure.HalfClosedClientWithReplyAboveHighWatermarkIsClosedNormally
-26/89 Test #84: Backpressure.BytesMovingToTheSocketQueueCountAgainstTheHardLimit ...........   Passed    0.08 sec
-      Start 83: Backpressure.ClientRefusesPayloadAboveMaxPayload
-27/89 Test #81: Backpressure.HalfClosedClientWithReplyAboveHighWatermarkIsClosedNormally ...   Passed    0.07 sec
+21/98 Test #94: Udp.ServerStreamsToSubscribedClient ........................................   Passed    0.23 sec
+      Start 97: ServerProcess.RobotStopsWhenItsDriverDisconnects
+22/98 Test #97: ServerProcess.RobotStopsWhenItsDriverDisconnects ...........................   Passed    0.14 sec
+      Start 85: Backpressure.HalfClosedClientStillGetsEveryReply
+23/98 Test #23: FrameFuzz.CorruptionIsDetectedNeverMisdelivered ............................   Passed    0.14 sec
+      Start 71: TcpClientStop.CommandsStillInTheKernelReachASlowServer
+24/98 Test #71: TcpClientStop.CommandsStillInTheKernelReachASlowServer .....................   Passed    0.09 sec
+      Start 89: Backpressure.BytesMovingToTheSocketQueueCountAgainstTheHardLimit
+25/98 Test #85: Backpressure.HalfClosedClientStillGetsEveryReply ...........................   Passed    0.13 sec
+      Start 86: Backpressure.HalfClosedClientWithReplyAboveHighWatermarkIsClosedNormally
+26/98 Test #89: Backpressure.BytesMovingToTheSocketQueueCountAgainstTheHardLimit ...........   Passed    0.07 sec
+      Start 88: Backpressure.ClientRefusesPayloadAboveMaxPayload
+27/98 Test #86: Backpressure.HalfClosedClientWithReplyAboveHighWatermarkIsClosedNormally ...   Passed    0.07 sec
       Start 33: SeqTracker.RandomShuffleMatchesGroundTruth
-28/89 Test #83: Backpressure.ClientRefusesPayloadAboveMaxPayload ...........................   Passed    0.08 sec
+28/98 Test #88: Backpressure.ClientRefusesPayloadAboveMaxPayload ...........................   Passed    0.05 sec
       Start 24: FrameFuzz.RandomGarbageNeverCrashesOrAllocatesUnbounded
-29/89 Test #33: SeqTracker.RandomShuffleMatchesGroundTruth .................................   Passed    0.06 sec
-      Start 85: Udp.LoopbackStreamHasNoLossOrReorder
-30/89 Test #24: FrameFuzz.RandomGarbageNeverCrashesOrAllocatesUnbounded ....................   Passed    0.05 sec
+29/98 Test #33: SeqTracker.RandomShuffleMatchesGroundTruth .................................   Passed    0.05 sec
       Start 13: Frame.RoundTripVariousSizes
-31/89 Test #85: Udp.LoopbackStreamHasNoLossOrReorder .......................................   Passed    0.05 sec
-      Start 65: TcpServer.ClientByeClosesCleanly
-32/89 Test #65: TcpServer.ClientByeClosesCleanly ...........................................   Passed    0.03 sec
-      Start 87: Udp.MulticastDiscovery
-33/89 Test #13: Frame.RoundTripVariousSizes ................................................   Passed    0.05 sec
-      Start 76: Malformed.RandomAbuseFromManyConnectionsDoesNotCrash
-34/89 Test #87: Udp.MulticastDiscovery .....................................................   Passed    0.04 sec
-      Start 75: Malformed.TruncatedFrameThenDisconnect
-35/89 Test #76: Malformed.RandomAbuseFromManyConnectionsDoesNotCrash .......................   Passed    0.04 sec
-      Start 15: Frame.ManyFramesInOneChunk
-36/89 Test #75: Malformed.TruncatedFrameThenDisconnect .....................................   Passed    0.02 sec
+30/98 Test #24: FrameFuzz.RandomGarbageNeverCrashesOrAllocatesUnbounded ....................   Passed    0.05 sec
+      Start 93: Udp.LoopbackStreamHasNoLossOrReorder
+31/98 Test #13: Frame.RoundTripVariousSizes ................................................   Passed    0.04 sec
+      Start 81: Malformed.RandomAbuseFromManyConnectionsDoesNotCrash
+32/98 Test #93: Udp.LoopbackStreamHasNoLossOrReorder .......................................   Passed    0.04 sec
+      Start 95: Udp.MulticastDiscovery
+33/98 Test #81: Malformed.RandomAbuseFromManyConnectionsDoesNotCrash .......................   Passed    0.03 sec
+      Start 70: TcpServer.ClientByeClosesCleanly
+34/98 Test #70: TcpServer.ClientByeClosesCleanly ...........................................   Passed    0.02 sec
       Start 14: Frame.ReassemblesWhenFedOneByteAtATime
-37/89 Test #15: Frame.ManyFramesInOneChunk .................................................   Passed    0.02 sec
-      Start 46: Backoff.CeilingNeverOverflows
-38/89 Test #14: Frame.ReassemblesWhenFedOneByteAtATime .....................................   Passed    0.02 sec
-      Start 52: Telemetry.ReceiverShowsTheRestartedSenderAndIgnoresItsOldPackets
-39/89 Test #46: Backoff.CeilingNeverOverflows ..............................................   Passed    0.02 sec
-      Start 72: Malformed.GarbageBytesAreRejected
-40/89 Test #52: Telemetry.ReceiverShowsTheRestartedSenderAndIgnoresItsOldPackets ...........   Passed    0.02 sec
-      Start 43: Backoff.ResetStartsOver
-41/89 Test #72: Malformed.GarbageBytesAreRejected ..........................................   Passed    0.03 sec
-      Start  5: Crc32.DetectsEverySingleBitFlip
-42/89 Test #43: Backoff.ResetStartsOver ....................................................   Passed    0.02 sec
-      Start 20: Frame.ErrorIsStickyUntilReset
-43/89 Test  #5: Crc32.DetectsEverySingleBitFlip ............................................   Passed    0.02 sec
-      Start 55: Latency.MergeAndJson
-44/89 Test #20: Frame.ErrorIsStickyUntilReset ..............................................   Passed    0.02 sec
+35/98 Test #95: Udp.MulticastDiscovery .....................................................   Passed    0.04 sec
+      Start 77: Malformed.GarbageBytesAreRejected
+36/98 Test #14: Frame.ReassemblesWhenFedOneByteAtATime .....................................   Passed    0.02 sec
+      Start 80: Malformed.TruncatedFrameThenDisconnect
+37/98 Test #77: Malformed.GarbageBytesAreRejected ..........................................   Passed    0.02 sec
+      Start 15: Frame.ManyFramesInOneChunk
+38/98 Test #15: Frame.ManyFramesInOneChunk .................................................   Passed    0.02 sec
+      Start 57: Telemetry.ReceiverShowsTheRestartedSenderAndIgnoresItsOldPackets
+39/98 Test #80: Malformed.TruncatedFrameThenDisconnect .....................................   Passed    0.02 sec
+      Start 51: Backoff.CeilingNeverOverflows
+40/98 Test #57: Telemetry.ReceiverShowsTheRestartedSenderAndIgnoresItsOldPackets ...........   Passed    0.02 sec
+      Start 48: Backoff.ResetStartsOver
+41/98 Test #51: Backoff.CeilingNeverOverflows ..............................................   Passed    0.02 sec
       Start 39: StreamTracker.SingleVeryLatePacketDoesNotStartASession
-45/89 Test #55: Latency.MergeAndJson .......................................................   Passed    0.02 sec
+42/98 Test #48: Backoff.ResetStartsOver ....................................................   Passed    0.02 sec
+      Start 58: Latency.NearestRankPercentiles
+43/98 Test #39: StreamTracker.SingleVeryLatePacketDoesNotStartASession .....................   Passed    0.02 sec
+      Start  5: Crc32.DetectsEverySingleBitFlip
+44/98 Test #58: Latency.NearestRankPercentiles .............................................   Passed    0.02 sec
       Start 16: Frame.RejectsBadMagicEarly
-46/89 Test #39: StreamTracker.SingleVeryLatePacketDoesNotStartASession .....................   Passed    0.02 sec
-      Start 10: Messages.HelloRoundTripAndRejectsTrailingBytes
-47/89 Test #16: Frame.RejectsBadMagicEarly .................................................   Passed    0.02 sec
-      Start 37: StreamTracker.SequenceWrapIsNotARestart
-48/89 Test #10: Messages.HelloRoundTripAndRejectsTrailingBytes .............................   Passed    0.02 sec
-      Start 28: SeqTracker.WrapAroundIsNotLossOrReorder
-49/89 Test #37: StreamTracker.SequenceWrapIsNotARestart ....................................   Passed    0.02 sec
-      Start  6: ByteOrder.IntegersAreBigEndianOnTheWire
-50/89 Test #28: SeqTracker.WrapAroundIsNotLossOrReorder ....................................   Passed    0.02 sec
-      Start 26: SeqTracker.InOrderStream
-51/89 Test  #6: ByteOrder.IntegersAreBigEndianOnTheWire ....................................   Passed    0.02 sec
-      Start 36: StreamTracker.LateAndDuplicatePacketsAreNotARestart
-52/89 Test #26: SeqTracker.InOrderStream ...................................................   Passed    0.02 sec
+45/98 Test  #5: Crc32.DetectsEverySingleBitFlip ............................................   Passed    0.01 sec
       Start 32: SeqTracker.WindowSlidesCleanly
-53/89 Test #36: StreamTracker.LateAndDuplicatePacketsAreNotARestart ........................   Passed    0.02 sec
-      Start 47: Backoff.SanitisesConfig
-54/89 Test #32: SeqTracker.WindowSlidesCleanly .............................................   Passed    0.02 sec
-      Start 56: Clock.Monotonic
-55/89 Test #47: Backoff.SanitisesConfig ....................................................   Passed    0.02 sec
-      Start  9: ByteOrder.ReaderNeverReadsPastEnd
-56/89 Test #56: Clock.Monotonic ............................................................   Passed    0.02 sec
-      Start 30: SeqTracker.ReorderedFirstPacketExtendsTheRange
-57/89 Test  #9: ByteOrder.ReaderNeverReadsPastEnd ..........................................   Passed    0.02 sec
-      Start 51: Telemetry.ReceiverCountsBadPacketsAndLatency
-58/89 Test #30: SeqTracker.ReorderedFirstPacketExtendsTheRange .............................   Passed    0.02 sec
-      Start  7: ByteOrder.RoundTripExtremes
-59/89 Test #51: Telemetry.ReceiverCountsBadPacketsAndLatency ...............................   Passed    0.02 sec
-      Start 49: Telemetry.RejectsWrongSizeMagicVersionAndCrc
-60/89 Test  #7: ByteOrder.RoundTripExtremes ................................................   Passed    0.02 sec
-      Start 57: Clock.ReadsTheRawMonotonicClock
-61/89 Test #49: Telemetry.RejectsWrongSizeMagicVersionAndCrc ...............................   Passed    0.02 sec
-      Start 53: Latency.NearestRankPercentiles
-62/89 Test #57: Clock.ReadsTheRawMonotonicClock ............................................   Passed    0.02 sec
-      Start 12: Frame.HeaderLayoutMatchesSpec
-63/89 Test #53: Latency.NearestRankPercentiles .............................................   Passed    0.02 sec
-      Start 44: Backoff.JitterStaysWithinBoundsAndVaries
-64/89 Test #12: Frame.HeaderLayoutMatchesSpec ..............................................   Passed    0.02 sec
-      Start  1: Crc32.StandardCheckValue
-65/89 Test #44: Backoff.JitterStaysWithinBoundsAndVaries ...................................   Passed    0.02 sec
-      Start 25: SeqArithmetic.WrapAware
-66/89 Test  #1: Crc32.StandardCheckValue ...................................................   Passed    0.02 sec
-      Start  8: ByteOrder.FloatsKeepTheirBits
-67/89 Test #25: SeqArithmetic.WrapAware ....................................................   Passed    0.02 sec
-      Start 54: Latency.EmptyAndSingle
-68/89 Test  #8: ByteOrder.FloatsKeepTheirBits ..............................................   Passed    0.02 sec
-      Start 45: Backoff.SameSeedSameScheduleDifferentSeedDiffers
-69/89 Test #54: Latency.EmptyAndSingle .....................................................   Passed    0.02 sec
-      Start 41: StreamTracker.EqualSendTimesFallBackToTheSequenceNumber
-70/89 Test #45: Backoff.SameSeedSameScheduleDifferentSeedDiffers ...........................   Passed    0.02 sec
-      Start 18: Frame.RejectsOversizeLengthBeforeBufferingPayload
-71/89 Test #41: StreamTracker.EqualSendTimesFallBackToTheSequenceNumber ....................   Passed    0.02 sec
-      Start 50: Telemetry.AnnounceRoundTripAndKindCheck
-72/89 Test #18: Frame.RejectsOversizeLengthBeforeBufferingPayload ..........................   Passed    0.02 sec
-      Start 34: StreamTracker.RestartedSenderIsANewSession
-73/89 Test #50: Telemetry.AnnounceRoundTripAndKindCheck ....................................   Passed    0.02 sec
-      Start 11: Messages.CommandAndAckRoundTrip
-74/89 Test #34: StreamTracker.RestartedSenderIsANewSession .................................   Passed    0.02 sec
-      Start 35: StreamTracker.PreviousSessionPacketsAreIgnoredAfterARestart
-75/89 Test #11: Messages.CommandAndAckRoundTrip ............................................   Passed    0.02 sec
-      Start  2: Crc32.EmptyInputIsZero
-76/89 Test #35: StreamTracker.PreviousSessionPacketsAreIgnoredAfterARestart ................   Passed    0.02 sec
-      Start 19: Frame.DetectsCorruptedPayloadAndHeader
-77/89 Test  #2: Crc32.EmptyInputIsZero .....................................................   Passed    0.02 sec
-      Start 48: Telemetry.PacketIsExactly64BytesAndRoundTrips
-78/89 Test #19: Frame.DetectsCorruptedPayloadAndHeader .....................................   Passed    0.02 sec
-      Start 21: Frame.SequenceNumberWrapsInHeader
-79/89 Test #48: Telemetry.PacketIsExactly64BytesAndRoundTrips ..............................   Passed    0.02 sec
-      Start 38: StreamTracker.RebootedSenderIsConfirmedByThreePackets
-80/89 Test #21: Frame.SequenceNumberWrapsInHeader ..........................................   Passed    0.02 sec
-      Start 40: StreamTracker.ContinuesAfterTheReceiverClockStoodStill
-81/89 Test #38: StreamTracker.RebootedSenderIsConfirmedByThreePackets ......................   Passed    0.02 sec
-      Start 27: SeqTracker.LossReorderDuplicate
-82/89 Test #40: StreamTracker.ContinuesAfterTheReceiverClockStoodStill .....................   Passed    0.02 sec
-      Start 17: Frame.RejectsBadVersionTypeAndReserved
-83/89 Test #27: SeqTracker.LossReorderDuplicate ............................................   Passed    0.02 sec
-      Start 42: Backoff.NoJitterIsExactDoublingUpToCap
-84/89 Test #17: Frame.RejectsBadVersionTypeAndReserved .....................................   Passed    0.02 sec
-      Start 31: SeqTracker.VeryLatePacketsAreTooOld
-85/89 Test #42: Backoff.NoJitterIsExactDoublingUpToCap .....................................   Passed    0.02 sec
-      Start  4: Crc32.IncrementalMatchesOneShot
-86/89 Test #31: SeqTracker.VeryLatePacketsAreTooOld ........................................   Passed    0.02 sec
-      Start 29: SeqTracker.ReorderAndDuplicateAcrossWrap
-87/89 Test  #4: Crc32.IncrementalMatchesOneShot ............................................   Passed    0.02 sec
+46/98 Test #32: SeqTracker.WindowSlidesCleanly .............................................   Passed    0.02 sec
       Start  3: Crc32.KnownVectors
-88/89 Test #29: SeqTracker.ReorderAndDuplicateAcrossWrap ...................................   Passed    0.02 sec
-89/89 Test  #3: Crc32.KnownVectors .........................................................   Passed    0.02 sec
+47/98 Test #16: Frame.RejectsBadMagicEarly .................................................   Passed    0.02 sec
+      Start 36: StreamTracker.LateAndDuplicatePacketsAreNotARestart
+48/98 Test  #3: Crc32.KnownVectors .........................................................   Passed    0.01 sec
+      Start 37: StreamTracker.SequenceWrapIsNotARestart
+49/98 Test #36: StreamTracker.LateAndDuplicatePacketsAreNotARestart ........................   Passed    0.02 sec
+      Start 35: StreamTracker.PreviousSessionPacketsAreIgnoredAfterARestart
+50/98 Test #37: StreamTracker.SequenceWrapIsNotARestart ....................................   Passed    0.02 sec
+      Start 38: StreamTracker.RebootedSenderIsConfirmedByThreePackets
+51/98 Test #35: StreamTracker.PreviousSessionPacketsAreIgnoredAfterARestart ................   Passed    0.02 sec
+      Start 26: SeqTracker.InOrderStream
+52/98 Test #38: StreamTracker.RebootedSenderIsConfirmedByThreePackets ......................   Passed    0.02 sec
+      Start 50: Backoff.SameSeedSameScheduleDifferentSeedDiffers
+53/98 Test #26: SeqTracker.InOrderStream ...................................................   Passed    0.02 sec
+      Start 52: Backoff.SanitisesConfig
+54/98 Test #50: Backoff.SameSeedSameScheduleDifferentSeedDiffers ...........................   Passed    0.02 sec
+      Start  1: Crc32.StandardCheckValue
+55/98 Test #52: Backoff.SanitisesConfig ....................................................   Passed    0.02 sec
+      Start 41: StreamTracker.EqualSendTimesFallBackToTheSequenceNumber
+56/98 Test  #1: Crc32.StandardCheckValue ...................................................   Passed    0.02 sec
+      Start 34: StreamTracker.RestartedSenderIsANewSession
+57/98 Test #41: StreamTracker.EqualSendTimesFallBackToTheSequenceNumber ....................   Passed    0.02 sec
+      Start 25: SeqArithmetic.WrapAware
+58/98 Test #34: StreamTracker.RestartedSenderIsANewSession .................................   Passed    0.02 sec
+      Start 60: Latency.MergeAndJson
+59/98 Test #25: SeqArithmetic.WrapAware ....................................................   Passed    0.02 sec
+      Start 62: Clock.ReadsTheRawMonotonicClock
+60/98 Test #60: Latency.MergeAndJson .......................................................   Passed    0.02 sec
+      Start 49: Backoff.JitterStaysWithinBoundsAndVaries
+61/98 Test #62: Clock.ReadsTheRawMonotonicClock ............................................   Passed    0.02 sec
+      Start 54: Telemetry.RejectsWrongSizeMagicVersionAndCrc
+62/98 Test #49: Backoff.JitterStaysWithinBoundsAndVaries ...................................   Passed    0.02 sec
+      Start 10: Messages.HelloRoundTripAndRejectsTrailingBytes
+63/98 Test #54: Telemetry.RejectsWrongSizeMagicVersionAndCrc ...............................   Passed    0.02 sec
+      Start  9: ByteOrder.ReaderNeverReadsPastEnd
+64/98 Test  #9: ByteOrder.ReaderNeverReadsPastEnd ..........................................   Passed    0.01 sec
+      Start 20: Frame.ErrorIsStickyUntilReset
+65/98 Test #10: Messages.HelloRoundTripAndRejectsTrailingBytes .............................   Passed    0.02 sec
+      Start 28: SeqTracker.WrapAroundIsNotLossOrReorder
+66/98 Test #20: Frame.ErrorIsStickyUntilReset ..............................................   Passed    0.02 sec
+      Start 19: Frame.DetectsCorruptedPayloadAndHeader
+67/98 Test #28: SeqTracker.WrapAroundIsNotLossOrReorder ....................................   Passed    0.02 sec
+      Start 18: Frame.RejectsOversizeLengthBeforeBufferingPayload
+68/98 Test #19: Frame.DetectsCorruptedPayloadAndHeader .....................................   Passed    0.02 sec
+      Start  2: Crc32.EmptyInputIsZero
+69/98 Test #18: Frame.RejectsOversizeLengthBeforeBufferingPayload ..........................   Passed    0.02 sec
+      Start 27: SeqTracker.LossReorderDuplicate
+70/98 Test  #2: Crc32.EmptyInputIsZero .....................................................   Passed    0.02 sec
+      Start 53: Telemetry.PacketIsExactly64BytesAndRoundTrips
+71/98 Test #27: SeqTracker.LossReorderDuplicate ............................................   Passed    0.02 sec
+      Start  7: ByteOrder.RoundTripExtremes
+72/98 Test #53: Telemetry.PacketIsExactly64BytesAndRoundTrips ..............................   Passed    0.02 sec
+      Start 56: Telemetry.ReceiverCountsBadPacketsAndLatency
+73/98 Test  #7: ByteOrder.RoundTripExtremes ................................................   Passed    0.02 sec
+      Start 59: Latency.EmptyAndSingle
+74/98 Test #56: Telemetry.ReceiverCountsBadPacketsAndLatency ...............................   Passed    0.02 sec
+      Start  6: ByteOrder.IntegersAreBigEndianOnTheWire
+75/98 Test #59: Latency.EmptyAndSingle .....................................................   Passed    0.02 sec
+      Start 30: SeqTracker.ReorderedFirstPacketExtendsTheRange
+76/98 Test  #6: ByteOrder.IntegersAreBigEndianOnTheWire ....................................   Passed    0.02 sec
+      Start 61: Clock.Monotonic
+77/98 Test #30: SeqTracker.ReorderedFirstPacketExtendsTheRange .............................   Passed    0.02 sec
+      Start 40: StreamTracker.ContinuesAfterTheReceiverClockStoodStill
+78/98 Test #61: Clock.Monotonic ............................................................   Passed    0.02 sec
+      Start  8: ByteOrder.FloatsKeepTheirBits
+79/98 Test #40: StreamTracker.ContinuesAfterTheReceiverClockStoodStill .....................   Passed    0.01 sec
+      Start 11: Messages.CommandAndAckRoundTrip
+80/98 Test  #8: ByteOrder.FloatsKeepTheirBits ..............................................   Passed    0.02 sec
+      Start 21: Frame.SequenceNumberWrapsInHeader
+81/98 Test #11: Messages.CommandAndAckRoundTrip ............................................   Passed    0.02 sec
+      Start 55: Telemetry.AnnounceRoundTripAndKindCheck
+82/98 Test #21: Frame.SequenceNumberWrapsInHeader ..........................................   Passed    0.02 sec
+      Start 31: SeqTracker.VeryLatePacketsAreTooOld
+83/98 Test #55: Telemetry.AnnounceRoundTripAndKindCheck ....................................   Passed    0.02 sec
+      Start 17: Frame.RejectsBadVersionTypeAndReserved
+84/98 Test #31: SeqTracker.VeryLatePacketsAreTooOld ........................................   Passed    0.02 sec
+      Start 12: Frame.HeaderLayoutMatchesSpec
+85/98 Test #17: Frame.RejectsBadVersionTypeAndReserved .....................................   Passed    0.02 sec
+      Start 47: Backoff.NoJitterIsExactDoublingUpToCap
+86/98 Test #12: Frame.HeaderLayoutMatchesSpec ..............................................   Passed    0.01 sec
+      Start 29: SeqTracker.ReorderAndDuplicateAcrossWrap
+87/98 Test #47: Backoff.NoJitterIsExactDoublingUpToCap .....................................   Passed    0.01 sec
+      Start  4: Crc32.IncrementalMatchesOneShot
+88/98 Test #29: SeqTracker.ReorderAndDuplicateAcrossWrap ...................................   Passed    0.02 sec
+      Start 42: StreamTracker.RebootIsFoundWhenEveryPacketArrivesTwice
+89/98 Test  #4: Crc32.IncrementalMatchesOneShot ............................................   Passed    0.02 sec
+      Start 43: StreamTracker.RebootIsFoundWhenNeighboursArriveSwapped
+90/98 Test #42: StreamTracker.RebootIsFoundWhenEveryPacketArrivesTwice .....................   Passed    0.02 sec
+      Start 44: StreamTracker.RebootConfirmationStartsAgainForAnotherRestart
+91/98 Test #43: StreamTracker.RebootIsFoundWhenNeighboursArriveSwapped .....................   Passed    0.02 sec
+      Start 45: StreamTracker.RestartForgetsWhichPacketsWereSeen
+92/98 Test #44: StreamTracker.RebootConfirmationStartsAgainForAnotherRestart ...............   Passed    0.02 sec
+      Start 46: StreamTracker.OldPacketBelowTheFirstSeqOfTheNewSessionIsIgnored
+93/98 Test #45: StreamTracker.RestartForgetsWhichPacketsWereSeen ...........................   Passed    0.02 sec
+      Start 90: Backpressure.SlowHalfClosedReaderGetsEveryReply
+94/98 Test #46: StreamTracker.OldPacketBelowTheFirstSeqOfTheNewSessionIsIgnored ............   Passed    0.02 sec
+      Start 91: Backpressure.HalfClosedPeerThatStopsReadingIsDropped
+95/98 Test #91: Backpressure.HalfClosedPeerThatStopsReadingIsDropped .......................   Passed    0.32 sec
+      Start 92: Backpressure.HalfClosedPeerThatReadsTooSlowlyIsDropped
+96/98 Test #92: Backpressure.HalfClosedPeerThatReadsTooSlowlyIsDropped .....................   Passed    0.99 sec
+      Start 98: ServerProcess.RobotKeepsMovingWhenAnotherOperatorHasTakenOver
+97/98 Test #98: ServerProcess.RobotKeepsMovingWhenAnotherOperatorHasTakenOver ..............   Passed    0.14 sec
+98/98 Test #90: Backpressure.SlowHalfClosedReaderGetsEveryReply ............................   Passed    3.15 sec
 
-100% tests passed, 0 tests failed out of 89
+100% tests passed, 0 tests failed out of 98
 
 Label Time Summary:
-integration    =  16.00 sec*proc (32 tests)
-unit           =   2.82 sec*proc (57 tests)
+integration    =  19.18 sec*proc (36 tests)
+unit           =   1.97 sec*proc (62 tests)
 
-Total Test time (real) =   9.50 sec
+Total Test time (real) =  11.48 sec
