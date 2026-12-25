@@ -75,7 +75,8 @@ class TcpClient {
 
   void start();
   /// Graceful: send BYE, flush, half-close, read until the server closes too
-  /// (at most 500 ms in total), then join the thread.
+  /// (at most 500 ms in total), then join the thread. Not from
+  /// a handler: handlers run on the thread that is joined.
   void stop();
 
   /// Thread-safe. Returns the frame's sequence number, or nullopt when not
