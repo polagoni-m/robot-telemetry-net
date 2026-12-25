@@ -304,7 +304,9 @@ TEST(Backpressure, BytesMovingToTheSocketQueueCountAgainstTheHardLimit) {
   ASSERT_TRUE(client.wait_for_state(ClientState::Connected, 3000ms));
   for (int i = 1; i <= 20; ++i) {
     armed = true;
-    ASSERT_TRUE(client.send(MsgType::EchoRequest, payload));
+    // May be refused at first: the server can answer before the client has
+    // noted that the previous frame left its queue.
+    ASSERT_TRUE(eventually([&] { return client.send(MsgType::EchoRequest, payload).has_value(); }));
     ASSERT_TRUE(eventually([&] { return refused + accepted == i && !armed; }));
     ASSERT_TRUE(eventually([&] { return server.stats().echoes >= static_cast<std::uint64_t>(i); }));
   }
