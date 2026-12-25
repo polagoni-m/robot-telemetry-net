@@ -316,3 +316,109 @@ TEST(Backpressure, BytesMovingToTheSocketQueueCountAgainstTheHardLimit) {
   server.shutdown();
   server.join();
 }
+
+namespace {
+
+/// Server and client for the half-close tests: the server's grace is 300 ms and
+/// several hundred KiB of replies are still to be sent when the session starts to
+/// close, most of them in the kernel's send buffer.
+ServerConfig half_close_server_config() {
+  auto cfg = fast_server_config();
+  cfg.sndbuf = 200 * 1024;
+  cfg.limits.send_high_watermark = 320 * 1024;
+  cfg.limits.send_low_watermark = 256 * 1024;
+  return cfg;
+}
+
+constexpr int kHalfCloseRequests = 4;
+constexpr std::size_t kHalfClosePayload = 200 * 1024;
+
+/// Send the requests and half-close; nothing but the HELLO_ACK has been read.
+void request_and_half_close(RawClient& c, int rcvbuf) {
+  set_buffer_sizes(c.fd(), 0, rcvbuf);
+  c.hello();
+  ASSERT_TRUE(c.read_until(MsgType::HelloAck));
+  const std::vector<std::uint8_t> payload(kHalfClosePayload, 0x3A);
+  for (int i = 0; i < kHalfCloseRequests; ++i) c.send_frame(MsgType::EchoRequest, payload);
+  ASSERT_EQ(::shutdown(c.fd(), SHUT_WR), 0);
+}
+
+/// Read up to `chunk` bytes. Returns recv()'s result; -1 also after 2 s without data.
+ssize_t read_some(int fd, std::vector<std::uint8_t>& buf, std::size_t chunk) {
+  pollfd p{fd, POLLIN, 0};
+  if (::poll(&p, 1, 2000) <= 0) return -1;
+  buf.resize(chunk);
+  return ::recv(fd, buf.data(), chunk, 0);
+}
+
+}  // namespace
+
+TEST(Backpressure, SlowHalfClosedReaderGetsEveryReply) {
+  // The replies take far longer than the closing grace. As long as the peer
+  // keeps taking bytes, the server must not reset the connection.
+  TcpServer server(half_close_server_config());
+  server.start();
+  RawClient c(server.port());
+  ASSERT_NO_FATAL_FAILURE(request_and_half_close(c, 32 * 1024));
+
+  FrameDecoder dec;
+  std::vector<std::uint8_t> buf;
+  int replies = 0;
+  ssize_t n = 0;
+  while ((n = read_some(c.fd(), buf, 4 * 1024)) > 0) {
+    dec.feed(buf.data(), static_cast<std::size_t>(n));
+    Frame f;
+    while (dec.next(f) == DecodeStatus::Frame) {
+      EXPECT_NE(f.type, MsgType::Error);
+      if (f.type == MsgType::EchoReply && f.payload.size() == kHalfClosePayload) ++replies;
+    }
+    std::this_thread::sleep_for(15ms);  // at most ~270 KB/s
+  }
+  EXPECT_EQ(n, 0) << "expected a FIN, not a reset";
+  EXPECT_EQ(replies, kHalfCloseRequests);
+  EXPECT_TRUE(eventually([&] { return server.active_sessions() == 0; }));
+  EXPECT_EQ(server.stats().forced_closes, 0U);
+  EXPECT_EQ(server.stats().timeouts, 0U);
+  server.shutdown();
+  server.join();
+}
+
+TEST(Backpressure, HalfClosedPeerThatStopsReadingIsDropped) {
+  auto cfg = half_close_server_config();
+  cfg.limits.send_high_watermark = 4 << 20;  // no pause: closing starts right after the last request
+  TcpServer server(cfg);
+  server.start();
+  RawClient c(server.port());
+  ASSERT_NO_FATAL_FAILURE(request_and_half_close(c, 32 * 1024));
+  ASSERT_TRUE(eventually([&] { return server.stats().echoes == kHalfCloseRequests; }));
+  const std::uint64_t t0 = mono_ns();
+  EXPECT_TRUE(eventually([&] { return server.active_sessions() == 0; }, 5000));
+  const std::uint64_t ms = (mono_ns() - t0) / 1'000'000;
+  EXPECT_GE(ms, 200U);
+  EXPECT_LE(ms, 1500U);  // grace 300 ms
+  EXPECT_EQ(server.stats().forced_closes, 1U);
+  EXPECT_EQ(server.stats().timeouts, 0U);
+  server.shutdown();
+  server.join();
+}
+
+TEST(Backpressure, HalfClosedPeerThatReadsTooSlowlyIsDropped) {
+  // Some progress in every grace period is not enough: the session would last
+  // for as long as the peer likes. Same reader as in the test above that gets
+  // every reply, but the server asks for more than it takes in 300 ms.
+  auto cfg = half_close_server_config();
+  cfg.close_min_progress = 400 * 1024;
+  TcpServer server(cfg);
+  server.start();
+  RawClient c(server.port());
+  ASSERT_NO_FATAL_FAILURE(request_and_half_close(c, 32 * 1024));
+  std::vector<std::uint8_t> buf;
+  ssize_t n = 0;
+  while ((n = read_some(c.fd(), buf, 4 * 1024)) > 0) std::this_thread::sleep_for(15ms);
+  EXPECT_EQ(n, -1) << "expected a reset, not a FIN";
+  EXPECT_TRUE(eventually([&] { return server.active_sessions() == 0; }));
+  EXPECT_EQ(server.stats().forced_closes, 1U);
+  EXPECT_EQ(server.stats().timeouts, 0U);
+  server.shutdown();
+  server.join();
+}
