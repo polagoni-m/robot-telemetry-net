@@ -40,7 +40,11 @@ struct ServerConfig {
   std::chrono::milliseconds heartbeat_interval{500};
   std::chrono::milliseconds idle_timeout{2000};  // no bytes from a client for this long -> close
   std::chrono::milliseconds close_grace{1000};   // max time spent flushing/draining on close
-  std::chrono::milliseconds tick{10};            // housekeeping timer period
+  /// A half-closed client that is still reading its replies gets another
+  /// close_grace each time it has taken this many bytes. Slower clients are
+  /// dropped, so queued bytes / close_min_progress limits how long a close takes.
+  std::size_t close_min_progress = 16U << 10;
+  std::chrono::milliseconds tick{10};  // housekeeping timer period
   bool tcp_nodelay = true;
   int sndbuf = 0;  // SO_SNDBUF for accepted sockets; 0 = kernel default/autotuning
   int rcvbuf = 0;  // SO_RCVBUF for accepted sockets; 0 = kernel default/autotuning
@@ -113,6 +117,7 @@ class TcpServer {
   void close_session(SessionId id, bool forced);
   void update_interest(Session& s);
   void account(Session& s);
+  void extend_close_deadline(Session& s, std::uint64_t now);
   void on_tick();
   void do_shutdown();
   std::vector<SessionId> session_ids() const;

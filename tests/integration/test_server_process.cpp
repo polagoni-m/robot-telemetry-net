@@ -190,3 +190,49 @@ TEST(ServerProcess, RobotStopsWhenItsDriverDisconnects) {
   EXPECT_TRUE(shows(0.0F, 0.0F));
   watcher.stop();
 }
+
+TEST(ServerProcess, RobotKeepsMovingWhenAnotherOperatorHasTakenOver) {
+  ServerProcess server(0);
+  ASSERT_NE(server.port(), 0);
+  TelemetryReceiver rx("127.0.0.1", 0);
+  auto watcher_cfg = fast_client_config(server.port());
+  watcher_cfg.udp_port = rx.port();
+  TcpClient watcher(watcher_cfg);
+  watcher.start();
+  ASSERT_TRUE(watcher.wait_for_state(ClientState::Connected, 5000ms));
+  const auto shows_vx = [&](float vx) {
+    return eventually([&] {
+      rx.poll();
+      return rx.last() && rx.last()->vx == vx;
+    });
+  };
+
+  auto cfg = fast_client_config(server.port());
+  cfg.client_id = 2;
+  TcpClient a(cfg);
+  cfg.client_id = 3;
+  TcpClient b(cfg);
+  a.start();
+  b.start();
+  ASSERT_TRUE(a.wait_for_state(ClientState::Connected, 5000ms));
+  ASSERT_TRUE(b.wait_for_state(ClientState::Connected, 5000ms));
+  ASSERT_TRUE(a.send_command(Command::set_velocity(1.0F, 0.0F)));
+  ASSERT_TRUE(shows_vx(1.0F));
+  ASSERT_TRUE(b.send_command(Command::set_velocity(0.5F, 0.0F)));
+  ASSERT_TRUE(shows_vx(0.5F));
+
+  a.stop();  // returns after the server has closed A's session
+  rx.poll();
+  const std::uint32_t seq = rx.last()->seq;
+  const float x = rx.last()->x;
+  ASSERT_TRUE(eventually([&] {
+    rx.poll();
+    return rx.last()->seq > seq + 50;
+  }));
+  EXPECT_EQ(rx.last()->vx, 0.5F);
+  EXPECT_GT(rx.last()->x, x);
+
+  b.stop();
+  EXPECT_TRUE(shows_vx(0.0F));
+  watcher.stop();
+}

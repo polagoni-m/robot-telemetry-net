@@ -103,7 +103,8 @@ $$\Delta(s, s_h) \le 0 \ \wedge\ t > t_h \Rightarrow \text{new session}, \qquad
 \Delta(s, s_h) > 0 \ \wedge\ t < t_h \Rightarrow \text{late packet of the previous session}$$
 
 `expected` and `lost` are summed over sessions. A send-time jump of more than 5 s against the receiver's clock (a
-rebooted sender) needs three packets in rising order before the receiver switches.
+rebooted sender) needs three packets in rising order before the receiver switches; copies and swapped
+neighbours neither advance nor restart that count.
 
 **Reconnect backoff with jitter** ([`src/backoff.cpp`](../src/backoff.cpp), `Backoff::ceiling`, `Backoff::next`),
 attempt $k$, defaults $c_0 = 100$ ms, multiplier 2, cap 5000 ms, jitter $j = 0.5$:
@@ -154,7 +155,8 @@ $q \ge 1$ MiB, resumes when $q \le 256$ KiB, and the client is reset when $q > 8
   recorded). No NIC, no wire, no Wi-Fi; VM scheduling dominates the tail latencies.
 - Loopback figures are the median of 3 runs of 5 s; netem scenarios are one run each (15 s of telemetry, 8 s per TCP
   test).
-- One-way UDP delay relies on a shared `CLOCK_MONOTONIC_RAW`; across machines it would need synchronised clocks.
+- One-way UDP delay relies on a shared `CLOCK_MONOTONIC_RAW`; across machines it would need synchronised clocks,
+  and a sender that stamps `CLOCK_MONOTONIC` gives wrong values.
 - No TLS, authentication, authorisation or replay protection; IPv4 only.
 - Single-threaded server: throughput is bounded by one core; the CRC being the main per-byte cost is inferred from
   `crc.csv`, not profiled.
@@ -164,6 +166,9 @@ $q \ge 1$ MiB, resumes when $q \le 256$ KiB, and the client is reset when $q > 8
   omission).
 
 ## Where the numbers come from
+
+The tools now read `CLOCK_MONOTONIC_RAW`; the README names, section by section, the clock each set of timings was
+taken with.
 
 | Headline result | Producing script | Output file |
 |---|---|---|
@@ -178,4 +183,4 @@ $q \ge 1$ MiB, resumes when $q \le 256$ KiB, and the client is reset when $q > 8
 | netem: UDP loss 1.040 % / 5.067 % for `loss 1%` / `loss 5%`; TCP ping-pong p99 205.6 ms at 1 % loss; bulk 1.17 MB/s in the WAN mix | [`scripts/netem_experiments.sh`](../scripts/netem_experiments.sh), [`scripts/netem_summary.py`](../scripts/netem_summary.py) | [`results/netem/netem_summary.csv`](../results/netem/netem_summary.csv), [`results/netem/netem_summary.md`](../results/netem/netem_summary.md), raw JSON/logs in [`results/netem/raw/`](../results/netem/raw/) |
 | netem qdisc settings and discovery across the veth link | [`scripts/netem_experiments.sh`](../scripts/netem_experiments.sh) | [`results/netem/conditions.txt`](../results/netem/conditions.txt), `results/netem/raw/*_qdisc.txt` |
 | Plots | [`scripts/plot_bench.py`](../scripts/plot_bench.py) | [`results/plots/`](../results/plots/) |
-| 132/132 tests (86 unit, 46 integration) in default, ASan+UBSan and TSan builds | [`scripts/check.sh`](../scripts/check.sh), `ctest` | [`results/tests/`](../results/tests/) |
+| 141/141 tests (91 unit, 50 integration) in default, ASan+UBSan and TSan builds | [`scripts/check.sh`](../scripts/check.sh), `ctest` | [`results/tests/`](../results/tests/) |
