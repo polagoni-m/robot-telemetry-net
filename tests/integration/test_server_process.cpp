@@ -138,3 +138,55 @@ TEST(ServerProcess, PoseAndEstopFollowARestartedServer) {
   EXPECT_EQ(st.bad_packets, 0U);
   client.stop();
 }
+
+TEST(ServerProcess, RobotStopsWhenItsDriverDisconnects) {
+  ServerProcess server(0);
+  ASSERT_NE(server.port(), 0);
+  TelemetryReceiver rx("127.0.0.1", 0);
+  auto watcher_cfg = fast_client_config(server.port());
+  watcher_cfg.udp_port = rx.port();
+  TcpClient watcher(watcher_cfg);
+  watcher.start();
+  ASSERT_TRUE(watcher.wait_for_state(ClientState::Connected, 5000ms));
+  const auto shows = [&](float vx, float wz) {
+    return eventually([&] {
+      rx.poll();
+      return rx.last() && rx.last()->vx == vx && rx.last()->wz == wz;
+    });
+  };
+
+  auto cfg = fast_client_config(server.port());
+  cfg.client_id = 2;
+  {
+    TcpClient driver(cfg);
+    driver.start();
+    ASSERT_TRUE(driver.wait_for_state(ClientState::Connected, 5000ms));
+    ASSERT_TRUE(driver.send_command(Command::set_velocity(1.0F, 0.5F)));
+    ASSERT_TRUE(shows(1.0F, 0.5F));
+    // A client that never drove leaves: the robot keeps moving.
+    {
+      TcpClient other(cfg);
+      other.start();
+      ASSERT_TRUE(other.wait_for_state(ClientState::Connected, 5000ms));
+    }
+    const std::uint32_t seq = rx.last()->seq;
+    ASSERT_TRUE(eventually([&] {
+      rx.poll();
+      return rx.last()->seq > seq + 50;
+    }));
+    EXPECT_EQ(rx.last()->vx, 1.0F);
+  }
+  EXPECT_TRUE(shows(0.0F, 0.0F));
+  EXPECT_EQ(rx.last()->status, 0);  // stopped, not e-stopped: it can be driven again
+
+  {
+    // No BYE this time: the connection just ends.
+    RawClient raw(server.port());
+    raw.hello(3);
+    ASSERT_TRUE(raw.read_until(MsgType::HelloAck));
+    raw.send_frame(MsgType::Command, Command::set_velocity(-1.0F, 0.0F).encode());
+    ASSERT_TRUE(shows(-1.0F, 0.0F));
+  }
+  EXPECT_TRUE(shows(0.0F, 0.0F));
+  watcher.stop();
+}
