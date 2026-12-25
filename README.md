@@ -114,7 +114,7 @@ Fixed 64 bytes (one sample per datagram, never IP-fragmented), big-endian:
 | 4 | 4 | `source_id` | robot id |
 | 8 | 4 | `seq` | per stream, starts at 0 when the sender starts, wraps at 2^32 |
 | 12 | 4 | reserved | 0 |
-| 16 | 8 | `t_send_ns` | sender `CLOCK_MONOTONIC` (one-way delay is only meaningful on one host) |
+| 16 | 8 | `t_send_ns` | sender `CLOCK_MONOTONIC_RAW` (one-way delay is only meaningful on one host) |
 | 24 | 16 | `x, y, z, yaw` | f32 IEEE-754 bits, big-endian |
 | 40 | 12 | `vx, vy, wz` | f32 |
 | 52 | 2 | `battery_mv` | |
@@ -295,7 +295,7 @@ What the table shows:
 - **Bulk throughput with 10 ms delay is limited by the application window, not by TCP:** 4 clients x 16 x 16 KiB = 1 MiB in flight per 20.2 ms RTT is about 52 MB/s, and 51.5 MB/s was measured. Loss on top of delay is what collapses TCP: 1.17 MB/s in the WAN mix, where every loss event also shrinks the congestion window.
 - Pure reordering at 10 ms delay roughly halves bulk throughput (28.2 vs 51.5 MB/s): reordered segments trigger duplicate ACKs and spurious fast retransmits.
 
-Notes: the server's 500 Hz timer coalesces missed expirations instead of bursting to catch up, so slightly fewer samples than nominal were sent in some scenarios (`udp_expected` is 7,460 to 7,500 for 7,500 nominal; the `*_server.json` files have the sender's counts). Sequence numbers are assigned per sent packet, so this does not appear as loss. One-way delay uses `CLOCK_MONOTONIC` on both ends, which is valid here only because both namespaces share one kernel. The namespace, veth and address names in `results/netem/raw/` (`rtv-*`, 10.78.0.0/24) come from the environment overrides used for that run.
+Notes: the server's 500 Hz timer coalesces missed expirations instead of bursting to catch up, so slightly fewer samples than nominal were sent in some scenarios (`udp_expected` is 7,460 to 7,500 for 7,500 nominal; the `*_server.json` files have the sender's counts). Sequence numbers are assigned per sent packet, so this does not appear as loss. One-way delay uses `CLOCK_MONOTONIC_RAW` on both ends, which is valid here only because both namespaces share one kernel. The namespace, veth and address names in `results/netem/raw/` (`rtv-*`, 10.78.0.0/24) come from the environment overrides used for that run.
 
 ### Tests and static analysis
 
@@ -305,7 +305,7 @@ Notes: the server's 500 Hz timer coalesces missed expirations instead of burstin
 ## Limits (read before quoting any number)
 
 - **Loopback and veth inside WSL2 only.** The benchmarks use the loopback interface (64 KiB MTU, no NIC, no wire), and the netem runs use a veth pair between two network namespaces on one kernel. Both run in a WSL2 Hyper-V VM on a Windows laptop (AMD Ryzen 5 8645HS, 12 logical CPUs, 15 GiB), while other workloads were using the same machine (load averages are recorded in `results/bench/machine_*.txt` and `results/netem/conditions.txt`). VM scheduling and timer behaviour dominate the tail latencies. None of these numbers describe a physical network, Wi-Fi or a real robot.
-- **One-way UDP delay** uses the sender's `CLOCK_MONOTONIC`, which is only comparable because both ends share one kernel. Across machines it would need synchronized clocks (PTP) or RTT-based measurement.
+- **One-way UDP delay** uses the sender's `CLOCK_MONOTONIC_RAW`, which is only comparable because both ends share one kernel. Across machines it would need synchronized clocks (PTP) or RTT-based measurement.
 - **Not a production protocol.** No TLS, no authentication or authorization, no replay protection, IPv4 only, no protocol negotiation beyond a version byte. Anyone who can reach the port can send commands.
 - **Single-threaded server.** Throughput is bounded by one core. At large messages the byte-wise table CRC-32, computed twice per echoed byte, is the largest per-byte cost (see the CRC table); this is inferred from the numbers, not profiled.
 - **Telemetry has no congestion response** and a fixed rate; under sustained loss it keeps sending, which is fine on a LAN and unfriendly on a shared WAN.

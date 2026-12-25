@@ -115,7 +115,7 @@ samples $v_{(1)} \le \dots \le v_{(n)}$:
 
 $$P_p = v_{(r)}, \qquad r = \max\left(1, \left\lceil \frac{p}{100}\, n \right\rceil\right)$$
 
-**One-way delay** ([`src/udp.cpp`](../src/udp.cpp)): $\delta = t_{recv} - t_{send}$, both from `CLOCK_MONOTONIC`
+**One-way delay** ([`src/udp.cpp`](../src/udp.cpp)): $\delta = t_{recv} - t_{send}$, both from `CLOCK_MONOTONIC_RAW`
 (`mono_ns`), recorded for non-duplicate packets. It is meaningful only because both ends share one kernel.
 
 **Simulated robot** ([`tools/telemetry_server.cpp`](../tools/telemetry_server.cpp), `step`), unicycle kinematics at
@@ -154,7 +154,7 @@ $q \ge 1$ MiB, resumes when $q \le 256$ KiB, and the client is reset when $q > 8
   recorded). No NIC, no wire, no Wi-Fi; VM scheduling dominates the tail latencies.
 - Loopback figures are the median of 3 runs of 5 s; netem scenarios are one run each (15 s of telemetry, 8 s per TCP
   test).
-- One-way UDP delay relies on a shared `CLOCK_MONOTONIC`; across machines it would need synchronised clocks.
+- One-way UDP delay relies on a shared `CLOCK_MONOTONIC_RAW`; across machines it would need synchronised clocks.
 - No TLS, authentication, authorisation or replay protection; IPv4 only.
 - Single-threaded server: throughput is bounded by one core; the CRC being the main per-byte cost is inferred from
   `crc.csv`, not profiled.

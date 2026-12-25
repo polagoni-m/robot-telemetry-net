@@ -10,7 +10,7 @@
 //   4   4    source_id   sending robot id
 //   8   4    seq         per-stream sequence number (0 at sender start, wraps at 2^32)
 //   12  4    reserved    0
-//   16  8    t_send_ns   sender CLOCK_MONOTONIC in ns
+//   16  8    t_send_ns   sender CLOCK_MONOTONIC_RAW in ns
 //   24  16   x, y, z, yaw         f32 pose
 //   40  12   vx, vy, wz           f32 twist
 //   52  2    battery_mv
