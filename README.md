@@ -6,7 +6,7 @@ A C++17 networking library and tools for robot telemetry and commands, written d
 
 ![Demo: discovery, commands and UDP loss accounting under netem](docs/demo.gif)
 
-*A recorded session (`scripts/record_demo.sh --record`): robot and operator in two network namespaces joined by a veth pair with `netem delay 10ms loss 2%` on both ends. The client finds the server by multicast, sends 20 commands/s and counts UDP telemetry loss. Real output, rendered with asciinema + agg; nothing is simulated beyond the netem impairment.*
+*A recorded session (`scripts/record_demo.sh --record`): robot and operator in two network namespaces joined by a veth pair with `netem delay 10ms loss 2%` on both ends. The client finds the server by multicast, sends 20 commands/s and counts UDP telemetry loss. Real program output, rendered with asciinema + agg; the robot is a simulated unicycle model and the network impairment comes from netem.*
 
 No Boost.Asio or other networking framework: the point is the socket-level details (non-blocking connect, partial reads and writes, `EAGAIN`, `EPOLLOUT` management, half-close vs RST, `TIME_WAIT`, Nagle).
 
@@ -237,7 +237,7 @@ Scaling with clients (64 B, each client one request in flight):
 
 ![Scaling with clients](results/plots/bench_vs_clients.png)
 
-Ping-pong costs a `recv` + `sendmsg` + `epoll_wait` cycle on the server for every message, so one server thread saturates at roughly 60,000 to 70,000 messages/s; after that, adding clients only adds queueing (Little's law: 128 clients / 69.7k msgs/s = 1.84 ms, matching the 1.73 ms p50). At 256 clients throughput falls to 38k msgs/s, with 4 load-generator threads now juggling 64 connections each. With 8 clients pipelining 32 requests each, the same server thread moves about 590,000 msgs/s at 64 B, because one `recv` returns many frames and one `sendmsg` writes many replies. No errors in any run.
+Ping-pong costs a `recv` + `sendmsg` + `epoll_wait` cycle on the server for every message, so one server thread saturates at roughly 60,000 to 70,000 messages/s; after that, adding clients only adds queueing (Little's law: 128 clients / 69.7k msgs/s = 1.84 ms, matching the 1.73 ms p50). At 256 clients the three runs range from 33k to 68k msgs/s (median 38k), with 4 load-generator threads now juggling 64 connections each. With 8 clients pipelining 32 requests each, the same server thread moves about 590,000 msgs/s at 64 B, because one `recv` returns many frames and one `sendmsg` writes many replies. No errors in any run.
 
 Open loop, 32 clients each sending at a fixed rate (64 B):
 
@@ -293,7 +293,7 @@ Two network namespaces joined by a veth pair; the same netem qdisc is applied to
 What the table shows:
 - **The UDP receiver's accounting matches what netem was told to do:** 1.04% and 5.07% loss for `loss 1%` and `loss 5%`, duplicates only when duplication is configured, and reordering only when packets get independent delays (jitter, or `reorder`). Duplicates are recognised and never counted as new samples; no packet failed its CRC. (In the jitter run, 1 of 7,479 packets was never received.)
 - **Loss hurts TCP latency in steps of the retransmission timeout.** With 1% loss the median ping-pong RTT is unchanged, but p99 jumps to 206 ms, which is Linux's 200 ms minimum RTO: a lone small message that is lost produces no duplicate ACKs, so fast retransmit cannot fire. This head-of-line blocking is the reason telemetry is on UDP, where a lost sample costs one sample and nothing waits behind it.
-- **Bulk throughput with 10 ms delay is limited by the application window, not by TCP:** 4 clients x 16 x 16 KiB = 1 MiB in flight per 20.2 ms RTT is about 52 MB/s, and 51.5 MB/s was measured. Loss on top of delay is what collapses TCP: 1.17 MB/s in the WAN mix, where every loss also halves the congestion window.
+- **Bulk throughput with 10 ms delay is limited by the application window, not by TCP:** 4 clients x 16 x 16 KiB = 1 MiB in flight per 20.2 ms RTT is about 52 MB/s, and 51.5 MB/s was measured. Loss on top of delay is what collapses TCP: 1.17 MB/s in the WAN mix, where every loss event also shrinks the congestion window.
 - Pure reordering at 10 ms delay roughly halves bulk throughput (28.2 vs 51.5 MB/s): reordered segments trigger duplicate ACKs and spurious fast retransmits.
 
 Notes: the server's 500 Hz timer coalesces missed expirations instead of bursting to catch up, so slightly fewer samples than nominal were sent in some scenarios (`udp_expected` is 7,460 to 7,500 for 7,500 nominal; the `*_server.json` files have the sender's counts). Sequence numbers are assigned per sent packet, so this does not appear as loss. One-way delay uses `CLOCK_MONOTONIC` on both ends, which is valid here only because both namespaces share one kernel. The namespace, veth and address names in `results/netem/raw/` (`rtv-*`, 10.78.0.0/24) come from the environment overrides used for that run.
