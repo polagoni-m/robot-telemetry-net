@@ -1,6 +1,7 @@
 // telemetry_server: a simulated robot.
 //  - TCP command server (epoll) on --port
 //  - UDP telemetry at --rate Hz to every client that subscribed in its HELLO
+//  - stops the robot when the client that drives it disconnects or times out
 //  - optional multicast announcements for discovery (--announce)
 //  - SIGINT/SIGTERM -> graceful shutdown (BYE, flush, drain)
 #include <signal.h>
@@ -89,6 +90,7 @@ int main(int argc, char** argv) try {
   TcpServer server(cfg);
   TelemetryPublisher pub(cfg.bind_addr, 0);
   Robot robot;
+  TcpServer::SessionId driver = 0;  // session whose SetVelocity is in effect (0 = none)
   std::unique_ptr<DiscoveryAnnouncer> announcer;
   if (announce) announcer = std::make_unique<DiscoveryAnnouncer>(dcfg);
   std::uint32_t announce_seq = 0;
@@ -121,6 +123,10 @@ int main(int argc, char** argv) try {
   server.set_session_handler([&](const TcpServer::SessionInfo& s, bool up) {
     std::fprintf(stderr, "[server] client %u '%s' %s from %s\n", s.hello.client_id, s.hello.name.c_str(),
                  up ? "connected" : "disconnected", to_string(s.peer).c_str());
+    if (!up && s.id == driver) {
+      robot.vx = robot.wz = 0;
+      driver = 0;
+    }
     if (s.hello.udp_port == 0) return;
     if (up) {
       sockaddr_in dest = s.peer;
@@ -130,7 +136,7 @@ int main(int argc, char** argv) try {
       pub.remove_subscriber(s.id);
     }
   });
-  server.set_command_handler([&](const TcpServer::SessionInfo&, const Command& c) {
+  server.set_command_handler([&](const TcpServer::SessionInfo& s, const Command& c) {
     ByteReader r(c.args.data(), c.args.size());
     switch (c.id) {
       case CommandId::SetVelocity: {
@@ -140,6 +146,7 @@ int main(int argc, char** argv) try {
         if (!robot.estop) {
           robot.vx = vx;
           robot.wz = wz;
+          driver = s.id;
         }
         return CommandStatus::Ok;
       }

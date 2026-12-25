@@ -173,11 +173,13 @@ void TcpClient::pump_outbox() {
     bytes.swap(outbox_);
     frames = outbox_frames_;
     outbox_frames_ = 0;
+    // Under the lock: otherwise send() could miss these bytes in both places.
+    if (conn_) socket_queued_.store(conn_->queued_bytes() + bytes.size(), std::memory_order_relaxed);
   }
   if (!conn_ || bytes.empty()) return;
+  if (cfg_.on_outbox_moved) cfg_.on_outbox_moved();
   // Cannot exceed the hard limit: enqueue() already checked outbox + socket queue.
   conn_->enqueue_raw(std::move(bytes), frames);
-  socket_queued_.store(conn_->queued_bytes(), std::memory_order_relaxed);
 }
 
 void TcpClient::connect_now() {
@@ -280,6 +282,7 @@ void TcpClient::process_frames() {
     }
     switch (f.type) {
       case MsgType::Heartbeat:
+        if (s == ClientState::Closing) break;  // BYE was our last frame
         enqueue(MsgType::HeartbeatAck, f.payload, true);
         pump_outbox();
         break;
@@ -306,10 +309,12 @@ void TcpClient::flush_and_update() {
     return;
   }
   socket_queued_.store(conn_->queued_bytes(), std::memory_order_relaxed);
-  if (state() == ClientState::Closing && !conn_->wants_write()) {
+  if (state() == ClientState::Closing && !conn_->wants_write() && !fin_sent_) {
+    // Half-close, then keep reading until the server closes (lingering close).
+    // Closing the socket now would answer acks that are unread or still on the
+    // way with an RST, and the server could lose our last commands.
     ::shutdown(conn_->fd(), SHUT_WR);
-    loop_.stop();
-    return;
+    fin_sent_ = true;
   }
   std::uint32_t want = EPOLLIN | EPOLLRDHUP;
   if (conn_->wants_write()) want |= EPOLLOUT;
@@ -329,7 +334,7 @@ void TcpClient::disconnect(const char* /*why*/) {
     outbox_frames_ = 0;
   }
   socket_queued_.store(0, std::memory_order_relaxed);
-  if (was_up) stats_->disconnects.fetch_add(1, std::memory_order_relaxed);
+  if (was_up && !fin_sent_) stats_->disconnects.fetch_add(1, std::memory_order_relaxed);
   if (stopping_) {
     loop_.stop();
     return;

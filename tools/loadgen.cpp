@@ -7,7 +7,7 @@
 //   --rate M  open loop: each client sends M msgs/s on a fixed schedule
 //             (requests are never skipped; if the window is full the send is
 //             delayed, and sends more than 1 ms behind schedule count as "late")
-// Each request carries its send time (CLOCK_MONOTONIC) in its first 8 bytes,
+// Each request carries its send time (CLOCK_MONOTONIC_RAW) in its first 8 bytes,
 // so RTT = receive time - embedded send time.
 //
 // UDP mode: one sender thread and one receiver thread on this host blast

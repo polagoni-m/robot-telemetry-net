@@ -44,6 +44,9 @@ struct ClientConfig {
   ConnLimits limits{};
   bool tcp_nodelay = true;
   bool auto_reconnect = true;
+  /// For tests: called on the loop thread after frames were taken from the
+  /// outbox and before they are in the socket's send queue.
+  std::function<void()> on_outbox_moved;
 };
 
 enum class ClientState { Idle, Connecting, Handshaking, Connected, Backoff, Closing, Stopped };
@@ -71,7 +74,8 @@ class TcpClient {
   void set_state_handler(StateHandler h) { on_state_ = std::move(h); }
 
   void start();
-  /// Graceful: send BYE, flush (bounded), close, join the thread.
+  /// Graceful: send BYE, flush, half-close, read until the server closes too
+  /// (at most 500 ms in total), then join the thread.
   void stop();
 
   /// Thread-safe. Returns the frame's sequence number, or nullopt when not
@@ -108,6 +112,7 @@ class TcpClient {
   std::uint64_t last_rx_ns_ = 0;
   std::uint64_t last_hb_ns_ = 0;
   bool stopping_ = false;
+  bool fin_sent_ = false;  // Closing: everything is sent, waiting for the server's FIN
 
   // Outbox shared with user threads.
   mutable std::mutex out_mu_;

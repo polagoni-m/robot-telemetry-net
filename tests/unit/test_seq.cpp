@@ -147,3 +147,145 @@ TEST(SeqTracker, RandomShuffleMatchesGroundTruth) {
     EXPECT_EQ(st.unique, sent.size() - dropped);
   }
 }
+
+namespace {
+constexpr std::uint64_t kMs = 1'000'000;
+}  // namespace
+
+TEST(StreamTracker, RestartedSenderIsANewSession) {
+  StreamTracker t;
+  // First run: seq 0..999 every 10 ms; 5 of them are lost.
+  std::uint64_t now = 50'000 * kMs;  // the two clocks do not have to agree
+  std::uint64_t sent = 1'000 * kMs;
+  for (std::uint32_t s = 0; s < 1000; ++s, now += 10 * kMs, sent += 10 * kMs) {
+    if (s >= 500 && s < 505) continue;
+    ASSERT_TRUE(StreamTracker::is_newest(t.on_packet(s, sent, now))) << s;
+  }
+  // Second run 300 ms later: accepted from its first packet, 2 are lost.
+  now += 300 * kMs;
+  sent += 300 * kMs;
+  EXPECT_EQ(t.on_packet(0, sent, now), V::First);
+  EXPECT_EQ(t.on_packet(3, sent + 30 * kMs, now + 30 * kMs), V::Gap);
+  EXPECT_EQ(t.on_packet(4, sent + 40 * kMs, now + 40 * kMs), V::InOrder);
+  const auto st = t.stats();
+  EXPECT_EQ(st.restarts, 1U);
+  EXPECT_EQ(st.expected, 1005U);  // 1000 + 5: the backward jump is not loss
+  EXPECT_EQ(st.lost, 7U);
+  EXPECT_EQ(st.unique, 998U);
+  EXPECT_EQ(st.duplicates + st.reordered + st.too_old + st.other_session, 0U);
+}
+
+TEST(StreamTracker, PreviousSessionPacketsAreIgnoredAfterARestart) {
+  StreamTracker t;
+  // Old run: seq 0..99 sent at 1000..1990 ms, seq 98 not seen. New run from 2300 ms.
+  for (std::uint32_t s = 0; s < 100; ++s) {
+    if (s != 98) t.on_packet(s, (1000 + 10 * s) * kMs, (1000 + 10 * s) * kMs);
+  }
+  std::uint32_t n = 0;
+  const auto next = [&] {
+    const std::uint64_t ts = (2300 + 10 * n) * kMs;
+    return t.on_packet(n++, ts, ts);
+  };
+  EXPECT_EQ(next(), V::First);
+  const auto old = [&](std::uint32_t s) {
+    return t.on_packet(s, (1000 + 10 * s) * kMs, (2300 + 10 * n) * kMs);
+  };
+  EXPECT_EQ(old(99), V::OtherSession);   // duplicate of the old run's last packet
+  EXPECT_EQ(old(98), V::OtherSession);   // late, never seen
+  EXPECT_EQ(old(100), V::OtherSession);  // late, sent after the last one we saw
+  EXPECT_EQ(old(0), V::OtherSession);    // same seq as a packet of the new run
+  for (int i = 0; i < 200; ++i) ASSERT_EQ(next(), V::InOrder);
+  // The new run has passed the old run's sequence numbers: still told apart.
+  EXPECT_EQ(old(98), V::OtherSession);
+  EXPECT_EQ(old(100), V::OtherSession);
+  EXPECT_EQ(next(), V::InOrder);
+  const auto st = t.stats();
+  EXPECT_EQ(st.restarts, 1U);
+  EXPECT_EQ(st.other_session, 6U);
+  EXPECT_EQ(st.lost, 1U);  // seq 98 of the old run
+  EXPECT_EQ(st.expected, 100U + 202U);
+}
+
+TEST(StreamTracker, LateAndDuplicatePacketsAreNotARestart) {
+  StreamTracker t;
+  const auto send = [&](std::uint32_t s, std::uint64_t arrival_ms) {
+    return t.on_packet(s, (1000 + 10 * s) * kMs, arrival_ms * kMs);
+  };
+  for (std::uint32_t s = 0; s < 50; ++s) {
+    if (s < 20 || s >= 40) send(s, 1000 + 10 * s);
+  }
+  // A burst delayed by about a second arrives in order.
+  for (std::uint32_t s = 20; s < 40; ++s) EXPECT_EQ(send(s, 2300 + s), V::Reordered);
+  for (std::uint32_t s = 20; s < 40; ++s) EXPECT_EQ(send(s, 2350 + s), V::Duplicate);
+  EXPECT_EQ(send(50, 2400), V::InOrder);
+  const auto st = t.stats();
+  EXPECT_EQ(st.restarts, 0U);
+  EXPECT_EQ(st.other_session, 0U);
+  EXPECT_EQ(st.lost, 0U);
+}
+
+TEST(StreamTracker, SequenceWrapIsNotARestart) {
+  StreamTracker t;
+  std::uint32_t s = 0xFFFFFFF0U;
+  for (std::uint64_t i = 0; i < 64; ++i, ++s) {
+    EXPECT_TRUE(StreamTracker::is_newest(t.on_packet(s, (1 + i) * kMs, (1 + i) * kMs)));
+  }
+  EXPECT_EQ(t.stats().restarts, 0U);
+  EXPECT_EQ(t.stats().expected, 64U);
+}
+
+TEST(StreamTracker, RebootedSenderIsConfirmedByThreePackets) {
+  StreamTracker t;
+  // The sender's clock starts again near 0 after a reboot that takes 20 s.
+  for (std::uint32_t s = 0; s < 100; ++s) t.on_packet(s, (900'000 + 10 * s) * kMs, (1000 + 10 * s) * kMs);
+  const auto rebooted = [&](std::uint32_t s) {
+    return t.on_packet(s, (4000 + 10 * s) * kMs, (22'000 + 10 * s) * kMs);
+  };
+  EXPECT_EQ(rebooted(0), V::OtherSession);
+  EXPECT_EQ(rebooted(1), V::OtherSession);
+  EXPECT_EQ(rebooted(2), V::First);
+  EXPECT_EQ(rebooted(3), V::InOrder);
+  // A packet from before the reboot carries the old clock: ignored.
+  EXPECT_EQ(t.on_packet(100, 901'000 * kMs, 22'035 * kMs), V::OtherSession);
+  EXPECT_EQ(rebooted(4), V::InOrder);
+  const auto st = t.stats();
+  EXPECT_EQ(st.restarts, 1U);
+  EXPECT_EQ(st.lost, 0U);
+}
+
+TEST(StreamTracker, SingleVeryLatePacketDoesNotStartASession) {
+  StreamTracker t;
+  for (std::uint32_t s = 0; s < 1000; ++s) {
+    const std::uint64_t ts = (1000 + 10 * s) * kMs;
+    ASSERT_TRUE(StreamTracker::is_newest(t.on_packet(s, ts, ts)));
+    // Every 100 packets one copy of an early packet turns up, 6 s or more late.
+    if (s >= 700 && s % 100 == 0) {
+      EXPECT_EQ(t.on_packet(s / 100, (1000 + s / 10) * kMs, ts), V::OtherSession);
+    }
+  }
+  EXPECT_EQ(t.stats().restarts, 0U);
+}
+
+TEST(StreamTracker, ContinuesAfterTheReceiverClockStoodStill) {
+  StreamTracker t;
+  for (std::uint32_t s = 0; s < 10; ++s) t.on_packet(s, (1000 + 10 * s) * kMs, (1000 + 10 * s) * kMs);
+  // Receiver suspended for a minute: its clock does not advance, the sender's does.
+  const auto after = [&](std::uint32_t s) {
+    return t.on_packet(s, (1000 + 10 * s) * kMs, (1100 + 10 * (s - 6000)) * kMs);
+  };
+  EXPECT_EQ(after(6000), V::OtherSession);
+  EXPECT_EQ(after(6001), V::OtherSession);
+  EXPECT_EQ(after(6002), V::Gap);
+  EXPECT_EQ(after(6003), V::InOrder);
+  EXPECT_EQ(t.stats().restarts, 0U);
+}
+
+TEST(StreamTracker, EqualSendTimesFallBackToTheSequenceNumber) {
+  StreamTracker t;  // a sender that does not stamp its packets
+  EXPECT_EQ(t.on_packet(5, 0, 1 * kMs), V::First);
+  EXPECT_EQ(t.on_packet(6, 0, 2 * kMs), V::InOrder);
+  EXPECT_EQ(t.on_packet(8, 0, 3 * kMs), V::Gap);
+  EXPECT_EQ(t.on_packet(7, 0, 4 * kMs), V::Reordered);
+  EXPECT_EQ(t.on_packet(7, 0, 5 * kMs), V::Duplicate);
+  EXPECT_EQ(t.stats().restarts, 0U);
+}
