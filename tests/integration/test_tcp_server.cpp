@@ -210,3 +210,78 @@ TEST(TcpServer, ClientByeClosesCleanly) {
   server.shutdown();
   server.join();
 }
+
+TEST(TcpClientStop, CommandsStillInTheKernelReachASlowServer) {
+  // The server has not read the last commands when the client stops, and an
+  // ack arrives after the client's BYE. The client must keep its socket open
+  // until the server closes: a closed socket would answer the ack with an RST,
+  // and the unsent commands would be dropped.
+  Fd listener = tcp_listen("127.0.0.1", 0);
+  set_buffer_sizes(listener.get(), 0, 2048);  // inherited: most commands wait in the client's kernel
+  TcpClient client(fast_client_config(local_port(listener.get())));
+  client.start();
+  pollfd lp{listener.get(), POLLIN, 0};
+  ASSERT_EQ(::poll(&lp, 1, 3000), 1);
+  Fd conn(::accept4(listener.get(), nullptr, nullptr, SOCK_CLOEXEC));
+  ASSERT_TRUE(conn.valid());
+  const auto send_all = [&](const std::vector<std::uint8_t>& b) {
+    return ::send(conn.get(), b.data(), b.size(), MSG_NOSIGNAL) == static_cast<ssize_t>(b.size());
+  };
+  ASSERT_TRUE(send_all(encode_frame(MsgType::HelloAck, 0, HelloAck{1, 100, 600, "raw"}.encode())));
+  ASSERT_TRUE(client.wait_for_state(ClientState::Connected, 3000ms));
+
+  constexpr int kCommands = 30;
+  const Command cmd{CommandId::SetVelocity, std::vector<std::uint8_t>(400, 0)};
+  for (int i = 0; i < kCommands; ++i) ASSERT_TRUE(client.send_command(cmd));
+  std::thread stopper([&] { client.stop(); });
+  EXPECT_TRUE(eventually(
+      [&] { return client.state() == ClientState::Closing || client.state() == ClientState::Stopped; }));
+  std::this_thread::sleep_for(50ms);  // time for the client to flush
+  EXPECT_TRUE(send_all(encode_frame(MsgType::CommandAck, 1, CommandAck{1, CommandStatus::Ok}.encode())));
+  std::this_thread::sleep_for(20ms);
+
+  int commands = 0;
+  bool bye = false;
+  FrameDecoder dec;
+  std::uint8_t buf[4096];
+  for (;;) {
+    const ssize_t n = ::recv(conn.get(), buf, sizeof buf, 0);
+    if (n <= 0) break;  // FIN, or ECONNRESET
+    dec.feed(buf, static_cast<std::size_t>(n));
+    Frame f;
+    while (dec.next(f) == DecodeStatus::Frame) {
+      if (f.type == MsgType::Command) ++commands;
+      if (f.type == MsgType::Bye) bye = true;
+    }
+  }
+  conn.reset();
+  stopper.join();
+  EXPECT_EQ(commands, kCommands);
+  EXPECT_TRUE(bye);
+  EXPECT_EQ(client.stats().disconnects, 0U);  // a requested stop is not a lost connection
+}
+
+TEST(TcpClientStop, EveryCommandSentBeforeStopIsExecuted) {
+  TcpServer server(fast_server_config());
+  std::atomic<int> executed{0};
+  server.set_command_handler([&](const TcpServer::SessionInfo&, const Command&) {
+    ++executed;
+    return CommandStatus::Ok;
+  });
+  server.start();
+  constexpr int kRounds = 100;
+  constexpr int kCommands = 20;
+  for (int r = 1; r <= kRounds; ++r) {
+    TcpClient client(fast_client_config(server.port()));
+    client.start();
+    ASSERT_TRUE(client.wait_for_state(ClientState::Connected, 3000ms));
+    for (int i = 0; i < kCommands; ++i) ASSERT_TRUE(client.send_command(Command::set_velocity(0.0F, 0.0F)));
+    client.stop();
+    ASSERT_TRUE(eventually([&] { return executed == r * kCommands; }, 1000))
+        << "round " << r << ": " << executed - (r - 1) * kCommands << " of " << kCommands;
+  }
+  EXPECT_TRUE(eventually([&] { return server.active_sessions() == 0; }));
+  EXPECT_EQ(server.stats().forced_closes, 0U);
+  server.shutdown();
+  server.join();
+}
