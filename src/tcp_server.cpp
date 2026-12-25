@@ -1,6 +1,8 @@
 #include "rtn/tcp_server.hpp"
 
 #include <arpa/inet.h>
+#include <linux/sockios.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 
 #include <cerrno>
@@ -38,8 +40,9 @@ struct TcpServer::Session {
   std::uint64_t last_rx_ns = 0;
   std::uint64_t last_hb_ns = 0;
   std::uint64_t close_deadline_ns = 0;
-  ConnCounters reported{};  // counters already added to the global stats
-  bool announced = false;   // session handler was told the session is up
+  std::uint64_t close_left = UINT64_MAX;  // bytes not yet taken by the peer when the deadline was last set
+  ConnCounters reported{};                // counters already added to the global stats
+  bool announced = false;                 // session handler was told the session is up
 };
 
 namespace {
@@ -368,6 +371,19 @@ void TcpServer::close_session(SessionId id, bool forced) {
   if (shutting_down_ && sessions_.empty()) loop_.stop();
 }
 
+void TcpServer::extend_close_deadline(Session& s, std::uint64_t now) {
+  // Our own queue only shrinks when the kernel's send buffer has room for a
+  // large piece, which can take a slow reader longer than the grace. The bytes
+  // the peer has not acknowledged yet show its progress in between.
+  int in_kernel = 0;
+  if (::ioctl(s.conn.fd(), SIOCOUTQ, &in_kernel) != 0 || in_kernel < 0) in_kernel = 0;  // own queue only
+  const std::uint64_t left = s.conn.queued_bytes() + static_cast<std::uint64_t>(in_kernel);
+  if (left < s.close_left && s.close_left - left >= cfg_.close_min_progress) {
+    s.close_left = left;
+    s.close_deadline_ns = now + to_ns(cfg_.close_grace);
+  }
+}
+
 void TcpServer::on_tick() {
   const std::uint64_t now = mono_ns();
   const std::uint64_t idle = to_ns(cfg_.idle_timeout);
@@ -377,6 +393,7 @@ void TcpServer::on_tick() {
     if (it == sessions_.end()) continue;
     Session& s = *it->second;
     if (s.state == SessionState::Closing || s.state == SessionState::Draining) {
+      if (s.peer_eof && s.state == SessionState::Closing) extend_close_deadline(s, now);
       if (now >= s.close_deadline_ns) close_session(id, true);
       continue;
     }

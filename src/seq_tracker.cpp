@@ -129,6 +129,12 @@ StreamTracker::Verdict StreamTracker::on_packet(std::uint32_t seq, std::uint64_t
   // arrived, relative to its send time. Modular arithmetic, so any clock works.
   const auto shift = static_cast<std::int64_t>((now_ns - newest_arrival_) - (t_send_ns - newest_.t_send));
   if (shift < -kMaxDelayNs || (t_send_ns < newest_.t_send && shift > kMaxDelayNs)) {
+    // A copy or a slightly late neighbour of the packets that are being counted:
+    // no evidence either way, so the count neither advances nor starts again.
+    if (held_count_ > 0 && !seq_less(held_.seq, seq) && t_send_ns <= held_.t_send &&
+        held_.t_send - t_send_ns < static_cast<std::uint64_t>(kMaxDelayNs)) {
+      return tracker_.count_other_session();
+    }
     const bool rising = held_count_ > 0 && seq_less(held_.seq, seq) && t_send_ns > held_.t_send;
     held_count_ = rising ? held_count_ + 1 : 1;
     held_ = p;
