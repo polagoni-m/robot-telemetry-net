@@ -382,7 +382,7 @@ With one request in flight Nagle rarely has anything to hold back, so the median
 
 ### Under network impairment: `tc netem` ([`results/netem/netem_summary.csv`](results/netem/netem_summary.csv))
 
-*Clock for the timings in this section: `CLOCK_MONOTONIC` (taken before the switch, see [Results](#results)).*
+*Clock for the timings in this section: `CLOCK_MONOTONIC` (earlier runs, see [Results](#results)).*
 
 Two network namespaces joined by a veth pair; the same netem qdisc is applied to both directions (so `delay 10ms` means a 20 ms RTT). Per scenario: telemetry at 500 Hz for 15 s plus SetVelocity commands at 20 Hz (`telemetry_client`), then a TCP ping-pong run (1 client, 64 B) and a bulk run (4 clients x 16 KiB x 16 in flight), 8 s each. Multicast discovery across the veth link succeeded (`results/netem/conditions.txt`).
 
@@ -531,7 +531,7 @@ The loss is always a tail: nothing before the last written chunk is ever missing
 ## Limits (read before quoting any number)
 
 - **Loopback and veth inside WSL2 only.** The benchmarks use the loopback interface (64 KiB MTU, no NIC, no wire), and the netem runs use a veth pair between two network namespaces on one kernel. Both run in a WSL2 Hyper-V VM on a Windows laptop (AMD Ryzen 5 8645HS, 12 logical CPUs, 15 GiB), which is also used for other work (load averages are recorded in `results/bench/machine_*.txt` and `results/netem/conditions.txt`). VM scheduling and timer behaviour dominate the tail latencies. None of these numbers describe a physical network, Wi-Fi or a real robot.
-- **One-way UDP delay** uses the sender's `CLOCK_MONOTONIC_RAW`, which is only comparable because both ends share one kernel. Across machines it would need synchronized clocks (PTP) or RTT-based measurement. Both ends must also read the same clock: the figure is wrong when the sender stamps `CLOCK_MONOTONIC`, as builds of this repository from before the switch and the `telemetryd` daemon of [embedded-linux-platform](https://github.com/polagoni-m/embedded-linux-platform) do. Loss, order and restart detection do not depend on it.
+- **One-way UDP delay** uses the sender's `CLOCK_MONOTONIC_RAW`, which is only comparable because both ends share one kernel. Across machines it would need synchronized clocks (PTP) or RTT-based measurement. Both ends must also read the same clock: the figure is wrong when the sender stamps `CLOCK_MONOTONIC`, as earlier builds of this repository and the `telemetryd` daemon of [embedded-linux-platform](https://github.com/polagoni-m/embedded-linux-platform) do. Loss, order and restart detection do not depend on it.
 - **Not a production protocol.** No TLS, no authentication or authorization, no replay protection, IPv4 only, no protocol negotiation beyond a version byte. Anyone who can reach the port can send commands.
 - **Single-threaded server.** Throughput is bounded by one core. At large messages the byte-wise table CRC-32, computed twice per echoed byte, is the largest per-byte cost (see the CRC table); this is inferred from the numbers, not profiled.
 - **Telemetry has no congestion response** and a fixed rate; under sustained loss it keeps sending, which is fine on a LAN and unfriendly on a shared WAN.
