@@ -196,21 +196,21 @@ Logs of the last local runs: [`results/tests/`](results/tests/).
 
 ## Results
 
-All numbers below are copied from files in [`results/`](results/), which the scripts regenerate, and were measured with the tools in this repository. The tools now read `CLOCK_MONOTONIC_RAW`. Timings that were taken before that switch used `CLOCK_MONOTONIC`, which time synchronisation speeds up or slows down; under WSL2 the two clocks can differ by a few percent. Each section below names the clock of its own timings. Loopback numbers are the **median of 3 runs** (5 s measured after a 1 s warm-up each); per-run rows are in the CSV files. Environment: WSL2 (kernel 6.18, Hyper-V VM) on an AMD Ryzen 5 8645HS laptop, 12 logical CPUs, GCC 13, Release build; server pinned to CPU 0, load generator to CPUs 1-11; other workloads were running on the same laptop (1-minute load average 1.65 at the start and 1.92 at the end of the benchmark run, `results/bench/machine_size_clients_openloop_nagle_udp_crc.txt`). Figures vary from run to run on this shared machine; the per-run rows show the spread. **Read [Limits](#limits-read-before-quoting-any-number) before quoting any of them.**
+All numbers below are copied from files in [`results/`](results/), which the scripts regenerate, and were measured with the tools in this repository. The loopback timings were taken with `CLOCK_MONOTONIC_RAW`, which is what the tools read. Timings in sections labelled `CLOCK_MONOTONIC` are from earlier runs on a clock that time synchronisation speeds up or slows down. While the loopback runs were made, `CLOCK_MONOTONIC_RAW` advanced 6.5 to 7.0% more than `CLOCK_MONOTONIC` in this VM (`results/bench/clock.csv`), so figures from the two clocks are not compared with each other. Loopback numbers are the **median of 3 runs** (5 s measured after a 1 s warm-up each); per-run rows are in the CSV files. Environment: WSL2 (kernel 6.18, Hyper-V VM) on an AMD Ryzen 5 8645HS laptop, 12 logical CPUs, GCC 13, Release build; server pinned to CPU 0, load generator to CPUs 1-11. The 1-minute load average was between 0.44 and 4.06 at the start and end of the benchmark sections, the benchmark itself included (`results/bench/machine_*.txt`, one file per section). Figures vary from run to run on this shared machine; the per-run rows show the spread. **Read [Limits](#limits-read-before-quoting-any-number) before quoting any of them.**
 
 ### TCP on loopback ([`results/bench/summary.md`](results/bench/summary.md))
 
-*Clock for the timings in this section: `CLOCK_MONOTONIC` (taken before the switch, see [Results](#results)).*
+*Clock for the timings in this section: `CLOCK_MONOTONIC_RAW`.*
 
 Round-trip latency, one client, one request in flight (ECHO_REQUEST -> ECHO_REPLY, timestamps carried in the payload):
 
 | Payload | msgs/s | p50 RTT | p90 RTT | p99 RTT |
 |---:|---:|---:|---:|---:|
-| 16 B | 11,417 | 81.2 us | 102 us | 166 us |
-| 64 B | 11,532 | 80.7 us | 101 us | 158 us |
-| 1 KiB | 10,492 | 89.0 us | 111 us | 179 us |
-| 16 KiB | 4,185 | 226 us | 270 us | 448 us |
-| 64 KiB | 1,517 | 633 us | 738 us | 1,186 us |
+| 16 B | 12,010 | 79.1 us | 96.7 us | 137 us |
+| 64 B | 11,724 | 81.0 us | 99.2 us | 140 us |
+| 1 KiB | 10,860 | 88.4 us | 107 us | 152 us |
+| 16 KiB | 4,209 | 229 us | 265 us | 368 us |
+| 64 KiB | 1,508 | 647 us | 733 us | 961 us |
 
 ![TCP RTT vs message size](results/plots/bench_latency_vs_size.png)
 
@@ -218,69 +218,71 @@ Throughput, 8 clients x 32 requests in flight (pipelined), one server thread:
 
 | Payload | msgs/s | payload MB/s (one direction) | p50 RTT | p99 RTT |
 |---:|---:|---:|---:|---:|
-| 16 B | 622,331 | 10.0 | 389 us | 1,141 us |
-| 64 B | 587,568 | 37.6 | 405 us | 1,213 us |
-| 256 B | 457,996 | 117 | 477 us | 1,660 us |
-| 1 KiB | 180,258 | 185 | 1,211 us | 2,978 us |
-| 4 KiB | 53,584 | 219 | 4,116 us | 9,556 us |
-| 64 KiB | 3,424 | 224 | 73,587 us | 77,759 us |
+| 16 B | 641,258 | 10.3 | 392 us | 726 us |
+| 64 B | 598,958 | 38.3 | 417 us | 856 us |
+| 256 B | 465,071 | 119 | 486 us | 1,234 us |
+| 1 KiB | 176,899 | 181 | 1,224 us | 3,125 us |
+| 4 KiB | 53,588 | 219 | 4,136 us | 9,063 us |
+| 16 KiB | 14,107 | 231 | 17,869 us | 20,595 us |
+| 64 KiB | 3,429 | 225 | 73,381 us | 85,999 us |
 
 ![TCP throughput vs message size](results/plots/bench_throughput_vs_size.png)
 
-Where the ceiling comes from: from 4 KiB upward the single server thread levels off at 219 to 224 MB/s of payload. The byte-wise table CRC-32 measures 581 to 707 MB/s on one core (`crc.csv`), and an echo checksums every byte twice (verify on receive, compute on send), which alone would cap the echo at roughly 290 to 350 MB/s; the remaining per-byte cost is copying (socket -> decoder buffer -> frame payload -> send queue). Slicing-by-8 CRC, or dropping the CRC under TLS, and fewer copies would be the first optimisations. With pipelining, large-message RTTs are queueing delay: 32 requests in flight per client wait behind each other.
+Where the ceiling comes from: from 4 KiB upward the single server thread levels off at 219 to 231 MB/s of payload. The byte-wise table CRC-32 measures 562 to 666 MB/s on one core (`crc.csv`), and an echo checksums every byte twice (verify on receive, compute on send), which alone would cap the echo at roughly 280 to 330 MB/s; the remaining per-byte cost is copying (socket -> decoder buffer -> frame payload -> send queue). Slicing-by-8 CRC, or dropping the CRC under TLS, and fewer copies would be the first optimisations. With pipelining, large-message RTTs are queueing delay: 32 requests in flight per client wait behind each other.
 
 Scaling with clients (64 B, each client one request in flight):
 
 | Clients | msgs/s | p50 RTT | p99 RTT |
 |---:|---:|---:|---:|
-| 1 | 11,339 | 81.6 us | 188 us |
-| 8 | 40,731 | 163 us | 592 us |
-| 32 | 61,022 | 468 us | 1,319 us |
-| 128 | 69,719 | 1,729 us | 3,727 us |
-| 256 | 37,942 | 6,469 us | 12,546 us |
+| 1 | 11,466 | 82.5 us | 163 us |
+| 8 | 43,083 | 159 us | 409 us |
+| 32 | 59,052 | 493 us | 1,292 us |
+| 64 | 66,481 | 915 us | 2,221 us |
+| 128 | 74,010 | 1,625 us | 4,064 us |
+| 256 | 59,366 | 4,151 us | 8,571 us |
 
 ![Scaling with clients](results/plots/bench_vs_clients.png)
 
-Ping-pong costs a `recv` + `sendmsg` + `epoll_wait` cycle on the server for every message, so one server thread saturates at roughly 60,000 to 70,000 messages/s; after that, adding clients only adds queueing (Little's law: 128 clients / 69.7k msgs/s = 1.84 ms, matching the 1.73 ms p50). At 256 clients the three runs range from 33k to 68k msgs/s (median 38k), with 4 load-generator threads now juggling 64 connections each. With 8 clients pipelining 32 requests each, the same server thread moves about 590,000 msgs/s at 64 B, because one `recv` returns many frames and one `sendmsg` writes many replies. No errors in any run.
+Ping-pong costs a `recv` + `sendmsg` + `epoll_wait` cycle on the server for every message, so one server thread saturates at roughly 59,000 to 74,000 messages/s from 32 clients on; after that, adding clients mainly adds queueing (Little's law: 128 clients / 74.0k msgs/s = 1.73 ms, close to the 1.62 ms p50). The runs spread widely at this end: 48k to 82k msgs/s at 128 clients and 57k to 81k at 256, so the lower median at 256 clients (59k against 74k) is within the run-to-run spread. The median RTT still grows from 1.62 to 4.15 ms. With 8 clients pipelining 32 requests each, the same server thread moves about 600,000 msgs/s at 64 B, because one `recv` returns many frames and one `sendmsg` writes many replies. No errors in any run.
 
 Open loop, 32 clients each sending at a fixed rate (64 B):
 
 | Offered (total) | Achieved | p50 RTT | p99 RTT |
 |---:|---:|---:|---:|
-| 3,200 msgs/s | 3,200 | 112 us | 3,825 us |
-| 32,000 msgs/s | 32,000 | 70.0 us | 2,374 us |
-| 128,000 msgs/s | 127,995 | 167 us | 917 us |
+| 3,200 msgs/s | 3,200 | 91.0 us | 498 us |
+| 32,000 msgs/s | 32,000 | 65.7 us | 441 us |
+| 128,000 msgs/s | 127,995 | 135 us | 815 us |
 
 #### Nagle: `TCP_NODELAY` on vs off
 
 | `TCP_NODELAY` | In flight | msgs/s | p50 RTT | p99 RTT | max RTT |
 |---:|---:|---:|---:|---:|---:|
-| on | 1 | 11,566 | 81.9 us | 151 us | 2,871 us |
-| on | 8 | 140,367 | 48.0 us | 160 us | 3,542 us |
-| off | 1 | 11,191 | 77.0 us | 128 us | 47,838 us |
-| off | 8 | 125,426 | 61.3 us | 143 us | 3,028 us |
+| on | 1 | 11,468 | 82.9 us | 148 us | 3,260 us |
+| on | 8 | 131,577 | 51.9 us | 156 us | 3,398 us |
+| off | 1 | 10,589 | 81.1 us | 152 us | 49,975 us |
+| off | 8 | 111,657 | 69.8 us | 162 us | 3,762 us |
 
-With one request in flight Nagle rarely has anything to hold back, so the median is unchanged, but every one of the three runs with Nagle enabled (`TCP_NODELAY` off) had a worst-case RTT of 45.9 to 47.9 ms (`tcp_nagle.csv`), the classic Nagle plus delayed-ACK stall; with `TCP_NODELAY` the worst case was 1.5 to 4.8 ms. With 8 requests in flight, Nagle holds small replies until earlier ones are acknowledged: throughput drops 11% and the median RTT rises 28%. On loopback the ACK comes back within microseconds; on a real link each hold lasts up to an RTT, so the gap grows.
+With one request in flight Nagle rarely has anything to hold back, so the median is about the same (81.1 against 82.9 us), but every one of the three runs with Nagle enabled (`TCP_NODELAY` off) had a worst-case RTT of 47.7 to 50.4 ms (`tcp_nagle.csv`), the classic Nagle plus delayed-ACK stall; with `TCP_NODELAY` the worst case was 1.4 to 3.3 ms. With 8 requests in flight, Nagle holds small replies until earlier ones are acknowledged: throughput drops 15% and the median RTT rises 34%. On loopback the ACK comes back within microseconds; on a real link each hold lasts up to an RTT, so the gap grows.
 
 ![Nagle](results/plots/bench_nagle.png)
 
 ### UDP packet rate on loopback
 
-*Clock for the timings in this section: `CLOCK_MONOTONIC` (taken before the switch, see [Results](#results)).*
+*Clock for the timings in this section: `CLOCK_MONOTONIC_RAW`.*
 
 64-byte telemetry datagrams (encode + CRC on every packet), one sender thread and one receiver thread:
 
 | Sender | Target | Sent pps | Received pps | Loss |
 |---|---:|---:|---:|---:|
-| `send()` per packet | max | 208,741 | 208,747 | 0.000% |
-| `sendmmsg()` batches of 32 | max | 269,067 | 269,065 | 0.000% |
-| `send()` per packet, paced | 100,000 pps | 100,000 | 100,001 | 0.000% |
+| `send()` per packet | max | 180,646 | 180,649 | 0.000% |
+| `sendmmsg()` batches of 32 | max | 253,248 | 253,250 | 0.000% |
+| `send()` per packet, paced | 100,000 pps | 100,000 | 100,002 | 0.000% |
 
 (Received pps is computed over the receiver's first-to-last packet span, which is why it can be a hair above the sent rate.) In this VM the per-datagram kernel path on the sending side, not the receiver, is the limit: the receive buffer (8 MiB as reported by `getsockopt`) never overflowed.
 
 ### Under network impairment: `tc netem` ([`results/netem/netem_summary.csv`](results/netem/netem_summary.csv))
 
-*Clock for the timings in this section: `CLOCK_MONOTONIC` (taken before the switch, see [Results](#results)).*
+*Clock for the timings in this section: `CLOCK_MONOTONIC` (earlier runs, see [Results](#results)).*
 
 Two network namespaces joined by a veth pair; the same netem qdisc is applied to both directions (so `delay 10ms` means a 20 ms RTT). Per scenario: telemetry at 500 Hz for 15 s plus SetVelocity commands at 20 Hz (`telemetry_client`), then a TCP ping-pong run (1 client, 64 B) and a bulk run (4 clients x 16 KiB x 16 in flight), 8 s each. Multicast discovery across the veth link succeeded (`results/netem/conditions.txt`).
 
@@ -395,8 +397,8 @@ Limits of the lab: one kernel, no switch ASIC, no PHYs or cabling faults, no STP
 
 ## Limits (read before quoting any number)
 
-- **Loopback and veth inside WSL2 only.** The benchmarks use the loopback interface (64 KiB MTU, no NIC, no wire), and the netem runs use a veth pair between two network namespaces on one kernel. Both run in a WSL2 Hyper-V VM on a Windows laptop (AMD Ryzen 5 8645HS, 12 logical CPUs, 15 GiB), while other workloads were using the same machine (load averages are recorded in `results/bench/machine_*.txt` and `results/netem/conditions.txt`). VM scheduling and timer behaviour dominate the tail latencies. None of these numbers describe a physical network, Wi-Fi or a real robot.
-- **One-way UDP delay** uses the sender's `CLOCK_MONOTONIC_RAW`, which is only comparable because both ends share one kernel. Across machines it would need synchronized clocks (PTP) or RTT-based measurement. Both ends must also read the same clock: the figure is wrong when the sender stamps `CLOCK_MONOTONIC`, as builds of this repository from before the switch and the `telemetryd` daemon of [embedded-linux-platform](https://github.com/polagoni-m/embedded-linux-platform) do. Loss, order and restart detection do not depend on it.
+- **Loopback and veth inside WSL2 only.** The benchmarks use the loopback interface (64 KiB MTU, no NIC, no wire), and the netem runs use a veth pair between two network namespaces on one kernel. Both run in a WSL2 Hyper-V VM on a Windows laptop (AMD Ryzen 5 8645HS, 12 logical CPUs, 15 GiB), which is also used for other work (load averages are recorded in `results/bench/machine_*.txt` and `results/netem/conditions.txt`). VM scheduling and timer behaviour dominate the tail latencies. None of these numbers describe a physical network, Wi-Fi or a real robot.
+- **One-way UDP delay** uses the sender's `CLOCK_MONOTONIC_RAW`, which is only comparable because both ends share one kernel. Across machines it would need synchronized clocks (PTP) or RTT-based measurement. Both ends must also read the same clock: the figure is wrong when the sender stamps `CLOCK_MONOTONIC`, as earlier builds of this repository and the `telemetryd` daemon of [embedded-linux-platform](https://github.com/polagoni-m/embedded-linux-platform) do. Loss, order and restart detection do not depend on it.
 - **Not a production protocol.** No TLS, no authentication or authorization, no replay protection, IPv4 only, no protocol negotiation beyond a version byte. Anyone who can reach the port can send commands.
 - **Single-threaded server.** Throughput is bounded by one core. At large messages the byte-wise table CRC-32, computed twice per echoed byte, is the largest per-byte cost (see the CRC table); this is inferred from the numbers, not profiled.
 - **Telemetry has no congestion response** and a fixed rate; under sustained loss it keeps sending, which is fine on a LAN and unfriendly on a shared WAN.
