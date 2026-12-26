@@ -183,4 +183,4 @@ taken with.
 | netem: UDP loss 1.040 % / 5.067 % for `loss 1%` / `loss 5%`; TCP ping-pong p99 205.6 ms at 1 % loss; bulk 1.17 MB/s in the WAN mix | [`scripts/netem_experiments.sh`](../scripts/netem_experiments.sh), [`scripts/netem_summary.py`](../scripts/netem_summary.py) | [`results/netem/netem_summary.csv`](../results/netem/netem_summary.csv), [`results/netem/netem_summary.md`](../results/netem/netem_summary.md), raw JSON/logs in [`results/netem/raw/`](../results/netem/raw/) |
 | netem qdisc settings and discovery across the veth link | [`scripts/netem_experiments.sh`](../scripts/netem_experiments.sh) | [`results/netem/conditions.txt`](../results/netem/conditions.txt), `results/netem/raw/*_qdisc.txt` |
 | Plots | [`scripts/plot_bench.py`](../scripts/plot_bench.py) | [`results/plots/`](../results/plots/) |
-| 141/141 tests (91 unit, 50 integration) in default, ASan+UBSan and TSan builds | [`scripts/check.sh`](../scripts/check.sh), `ctest` | [`results/tests/`](../results/tests/) |
+| 143/143 tests (93 unit, 50 integration) in default, ASan+UBSan and TSan builds | [`scripts/check.sh`](../scripts/check.sh), `ctest` | [`results/tests/`](../results/tests/) |

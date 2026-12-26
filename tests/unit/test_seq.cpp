@@ -350,6 +350,35 @@ TEST(StreamTracker, RebootConfirmationStartsAgainForAnotherRestart) {
   EXPECT_EQ(c.t.stats().restarts, 1U);
 }
 
+TEST(StreamTracker, RestartDuringConfirmationAfterAHighSeqIsFound) {
+  // The first packet seen after the reboot already has a high seq; then the
+  // sender's process restarts from 0. Its packets have lower numbers but later
+  // send times, so they are not late neighbours of that first packet.
+  RebootCase c;
+  EXPECT_EQ(c.rebooted(100'000), V::OtherSession);
+  std::uint32_t switched_at = UINT32_MAX;
+  for (std::uint32_t s = 0; s < 50; ++s) {
+    c.now += 10 * kMs;
+    if (c.t.on_packet(s, (1'005'000 + 10 * s) * kMs, c.now) == V::First) switched_at = s;
+  }
+  EXPECT_EQ(switched_at, 2U);
+  EXPECT_EQ(c.t.stats().restarts, 1U);
+}
+
+TEST(StreamTracker, OnePacketWithAFarOffTimeDoesNotHideAReboot) {
+  // A forged or corrupt packet far ahead in seq and send time is held first.
+  // The rebooted sender's packets are lower in both, but by much more than a
+  // late neighbour could be.
+  RebootCase c;
+  EXPECT_EQ(c.t.on_packet(1'000'000, std::uint64_t{1} << 60, c.now), V::OtherSession);
+  std::uint32_t switched_at = UINT32_MAX;
+  for (std::uint32_t s = 0; s < 50; ++s) {
+    if (c.rebooted(s) == V::First) switched_at = s;
+  }
+  EXPECT_EQ(switched_at, 2U);
+  EXPECT_EQ(c.t.stats().restarts, 1U);
+}
+
 TEST(StreamTracker, RestartForgetsWhichPacketsWereSeen) {
   StreamTracker t;
   for (std::uint32_t s = 0; s < 100; ++s) t.on_packet(s, (1000 + 10 * s) * kMs, (1000 + 10 * s) * kMs);
