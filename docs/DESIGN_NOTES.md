@@ -139,7 +139,7 @@ $q \ge 1$ MiB, resumes when $q \le 256$ KiB, and the client is reset when $q > 8
 - **Explicit shift-based serialisation rather than casting buffers to structs**, avoiding misaligned access,
   strict-aliasing problems and compiler padding.
 - **`TCP_NODELAY` on, with explicit batching** (frames coalesced into 64 KiB chunks, one `sendmsg` with up to 64
-  iovecs) rather than relying on Nagle; the Nagle experiment shows the 45.9-47.9 ms worst-case stalls it avoids.
+  iovecs) rather than relying on Nagle; the Nagle experiment shows the 47.7-50.4 ms worst-case stalls it avoids.
 - **TCP flow control as end-to-end backpressure** (stop reading above the high watermark) rather than unbounded
   queues, with an RST at the hard limit for clients that never read server-pushed data.
 - **Application heartbeats (500 ms, 2 s timeout) rather than TCP keepalive**, which defaults to 2 hours and only
@@ -151,7 +151,7 @@ $q \ge 1$ MiB, resumes when $q \le 256$ KiB, and the client is reset when $q > 8
 
 ## Limits and assumptions
 
-- Loopback and a veth pair inside one WSL2 VM on a laptop that was also running other workloads (load averages are
+- Loopback and a veth pair inside one WSL2 VM on a laptop that is also used for other work (load averages are
   recorded). No NIC, no wire, no Wi-Fi; VM scheduling dominates the tail latencies.
 - Loopback figures are the median of 3 runs of 5 s; netem scenarios are one run each (15 s of telemetry, 8 s per TCP
   test).
@@ -167,19 +167,20 @@ $q \ge 1$ MiB, resumes when $q \le 256$ KiB, and the client is reset when $q > 8
 
 ## Where the numbers come from
 
-The tools now read `CLOCK_MONOTONIC_RAW`; the README names, section by section, the clock each set of timings was
-taken with.
+The loopback timings were taken with `CLOCK_MONOTONIC_RAW`, the netem timings with `CLOCK_MONOTONIC`; the README names
+the clock in each section.
 
 | Headline result | Producing script | Output file |
 |---|---|---|
-| TCP RTT, 1 client, 64 B: 11,532 msgs/s, p50 80.7 us, p99 158 us | [`scripts/bench_loopback.sh`](../scripts/bench_loopback.sh) (`rtn_loadgen`) | [`results/bench/tcp_latency_vs_size.csv`](../results/bench/tcp_latency_vs_size.csv), [`results/bench/summary.md`](../results/bench/summary.md) |
-| Pipelined throughput: 587,568 msgs/s at 64 B; 219-224 MB/s from 4 KiB | same | [`results/bench/tcp_throughput_vs_size.csv`](../results/bench/tcp_throughput_vs_size.csv) |
-| Client scaling: peak 69,719 msgs/s at 128 clients | same | [`results/bench/tcp_vs_clients.csv`](../results/bench/tcp_vs_clients.csv) |
+| TCP RTT, 1 client, 64 B: 11,724 msgs/s, p50 81.0 us, p99 140 us | [`scripts/bench_loopback.sh`](../scripts/bench_loopback.sh) (`rtn_loadgen`) | [`results/bench/tcp_latency_vs_size.csv`](../results/bench/tcp_latency_vs_size.csv), [`results/bench/summary.md`](../results/bench/summary.md) |
+| Pipelined throughput: 598,958 msgs/s at 64 B; 219-231 MB/s from 4 KiB | same | [`results/bench/tcp_throughput_vs_size.csv`](../results/bench/tcp_throughput_vs_size.csv) |
+| Client scaling: highest median 74,010 msgs/s, at 128 clients | same | [`results/bench/tcp_vs_clients.csv`](../results/bench/tcp_vs_clients.csv) |
 | Open loop: 128,000 msgs/s offered, 127,995 achieved | same | [`results/bench/tcp_open_loop.csv`](../results/bench/tcp_open_loop.csv) |
-| One request in flight, worst-case RTT per run: 45.9-47.9 ms with Nagle (`TCP_NODELAY` off), 1.5-4.8 ms with `TCP_NODELAY` (`rtt_max_us` column) | same | [`results/bench/tcp_nagle.csv`](../results/bench/tcp_nagle.csv) |
-| UDP: 208,741 pps with `send()`, 269,067 pps with `sendmmsg()`, 0 % loss | same | [`results/bench/udp_rate.csv`](../results/bench/udp_rate.csv) |
-| CRC-32 throughput (581-707 MB/s on one core) | same | [`results/bench/crc.csv`](../results/bench/crc.csv) |
-| CPU, pinning, load averages | same | [`results/bench/machine_size_clients_openloop_nagle_udp_crc.txt`](../results/bench/machine_size_clients_openloop_nagle_udp_crc.txt) |
+| One request in flight, worst-case RTT per run: 47.7-50.4 ms with Nagle (`TCP_NODELAY` off), 1.4-3.3 ms with `TCP_NODELAY` (`rtt_max_us` column) | same | [`results/bench/tcp_nagle.csv`](../results/bench/tcp_nagle.csv) |
+| UDP: 180,646 pps with `send()`, 253,248 pps with `sendmmsg()`, 0 % loss | same | [`results/bench/udp_rate.csv`](../results/bench/udp_rate.csv) |
+| CRC-32 throughput (562-666 MB/s on one core) | same | [`results/bench/crc.csv`](../results/bench/crc.csv) |
+| Clock difference during the runs | clock readings around each section | [`results/bench/clock.csv`](../results/bench/clock.csv) |
+| CPU, pinning, load averages | [`scripts/bench_loopback.sh`](../scripts/bench_loopback.sh) | `results/bench/machine_*.txt` (one per section) |
 | netem: UDP loss 1.040 % / 5.067 % for `loss 1%` / `loss 5%`; TCP ping-pong p99 205.6 ms at 1 % loss; bulk 1.17 MB/s in the WAN mix | [`scripts/netem_experiments.sh`](../scripts/netem_experiments.sh), [`scripts/netem_summary.py`](../scripts/netem_summary.py) | [`results/netem/netem_summary.csv`](../results/netem/netem_summary.csv), [`results/netem/netem_summary.md`](../results/netem/netem_summary.md), raw JSON/logs in [`results/netem/raw/`](../results/netem/raw/) |
 | netem qdisc settings and discovery across the veth link | [`scripts/netem_experiments.sh`](../scripts/netem_experiments.sh) | [`results/netem/conditions.txt`](../results/netem/conditions.txt), `results/netem/raw/*_qdisc.txt` |
 | Plots | [`scripts/plot_bench.py`](../scripts/plot_bench.py) | [`results/plots/`](../results/plots/) |
