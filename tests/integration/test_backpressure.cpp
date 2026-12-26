@@ -216,6 +216,11 @@ TEST(Backpressure, SlowReaderIsNotTimedOutWhileReadingIsPaused) {
   server.start();
 
   RawClient c(server.port());
+  // With the default receive buffer the peer's TCP window can stay closed while
+  // the reader works through more than 100 KiB, and the sender only probes it
+  // again after 0.2 s, then 0.4 s: no visible progress for longer than this
+  // test's idle timeout.
+  set_buffer_sizes(c.fd(), 0, 32 * 1024);
   c.hello();
   ASSERT_TRUE(c.read_until(MsgType::HelloAck));
 
