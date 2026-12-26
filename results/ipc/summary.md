@@ -8,127 +8,65 @@ Latency is the ping-pong **round trip** (A -> B -> A, one message in flight), in
 
 | Transport | 64 B | 1 KiB | 16 KiB | 64 KiB |
 |---|---:|---:|---:|---:|
-| shm SPSC, busy-poll | 0.20 / 0.46 / 7.57 | 0.32 / 0.68 / 8.96 | 3.60 / 7.40 / 35.2 | 11.2 / 28.2 / 102 |
-| shm SPSC, futex wake | 49.1 / 83.4 / 440 | 51.4 / 90.0 / 458 | 54.3 / 87.8 / 441 | 61.0 / 110 / 562 |
-| shm SPSC, futex, 4 KiB fragments | n/a | n/a | n/a | 62.0 / 110 / 573 |
-| UDP loopback | 67.9 / 111 / 649 | 64.2 / 112 / 578 | 79.3 / 130 / 675 | n/a |
-| TCP loopback | 76.1 / 122 / 672 | 72.5 / 123 / 671 | 81.2 / 129 / 695 | 97.9 / 174 / 865 |
-| ROS 2 rclcpp, Fast DDS defaults | 209 / 344 / 1,508 | 209 / 364 / 1,536 | 218 / 340 / 1,537 | 240 / 453 / 1,604 |
+| shm SPSC, busy-poll | 0.21 / 0.33 / 8.56 | 0.34 / 0.52 / 7.43 | 3.77 / 6.85 / 41.3 | 12.6 / 28.9 / 103 |
+| shm SPSC, futex wake | 50.6 / 87.2 / 402 | 50.3 / 84.4 / 387 | 53.2 / 95.1 / 320 | 57.6 / 106 / 463 |
+| shm SPSC, futex, 4 KiB fragments | n/a | n/a | n/a | 61.1 / 106 / 479 |
+| UDP loopback | 64.8 / 109 / 504 | 66.1 / 115 / 545 | 78.5 / 139 / 597 | n/a |
+| TCP loopback | 74.9 / 129 / 565 | 75.6 / 129 / 481 | 80.7 / 139 / 642 | 105 / 249 / 864 |
+| ROS 2 rclcpp, Fast DDS defaults | 219 / 431 / 1,488 | 226 / 478 / 1,496 | 236 / 471 / 1,390 | 264 / 564 / 1,596 |
 
 ## Throughput, SCHED_OTHER, not pinned: messages/s (MB/s), loss
 
 | Transport | 64 B | 1 KiB | 16 KiB | 64 KiB |
 |---|---:|---:|---:|---:|
-| shm SPSC, busy-poll | 11.98 M (766) | 9.26 M (9,487) | 1.95 M (31,979) | 567.2 k (37,173) |
-| shm SPSC, futex wake | 8.09 M (518) | 4.84 M (4,954) | 1.81 M (29,713) | 460.6 k (30,183) |
-| shm SPSC, futex, 4 KiB fragments | n/a | n/a | n/a | 441.3 k (28,920) |
-| UDP loopback | 147.3 k (9) | 152.2 k (156) | 82.4 k (1,351) | n/a |
-| TCP loopback | 535.6 k (34) | 516.9 k (529) | 96.7 k (1,584) | 26.0 k (1,705) |
-| ROS 2 rclcpp, Fast DDS defaults | 34.7 k (2), 66.3% lost | 35.2 k (36), 68.2% lost | 33.3 k (545), 34.9% lost | 22.5 k (1,474), 5.9% lost |
-
-## Round-trip latency, SCHED_FIFO 80 + pinned to CPUs 4 and 6: p50 / p99 / p99.9 (us)
-
-| Transport | 64 B | 1 KiB | 16 KiB | 64 KiB |
-|---|---:|---:|---:|---:|
-| shm SPSC, busy-poll | 0.21 / 0.51 / 8.73 | 0.32 / 0.57 / 7.21 | 3.59 / 6.96 / 32.3 | 11.2 / 26.3 / 95.1 |
-| shm SPSC, futex wake | 46.1 / 80.2 / 395 | 45.6 / 84.9 / 420 | 51.0 / 82.9 / 456 | 57.3 / 98.5 / 517 |
-| shm SPSC, futex, 4 KiB fragments | n/a | n/a | n/a | 60.4 / 105 / 535 |
-| UDP loopback | 60.1 / 112 / 578 | 64.2 / 114 / 567 | 75.9 / 136 / 674 | n/a |
-| TCP loopback | 68.3 / 120 / 608 | 68.3 / 121 / 598 | 77.2 / 153 / 680 | 101 / 200 / 862 |
-| ROS 2 rclcpp, Fast DDS defaults | 115 / 214 / 999 | 117 / 232 / 1,013 | 134 / 217 / 1,035 | 183 / 364 / 1,478 |
-
-## Throughput, SCHED_FIFO 80 + pinned to CPUs 4 and 6: messages/s (MB/s), loss
-
-| Transport | 64 B | 1 KiB | 16 KiB | 64 KiB |
-|---|---:|---:|---:|---:|
-| shm SPSC, busy-poll | 12.13 M (776) | 8.87 M (9,080) | 1.49 M (24,455) | 561.0 k (36,765) |
-| shm SPSC, futex wake | 7.39 M (473) | 6.65 M (6,809) | 1.51 M (24,781) | 481.2 k (31,536) |
-| shm SPSC, futex, 4 KiB fragments | n/a | n/a | n/a | 453.4 k (29,712) |
-| UDP loopback | 139.0 k (9) | 131.6 k (135) | 86.1 k (1,411) | n/a |
-| TCP loopback | 530.6 k (34) | 149.2 k (153) | 99.3 k (1,628) | 27.5 k (1,802) |
-| ROS 2 rclcpp, Fast DDS defaults | 53.2 k (3), 90.0% lost | 65.5 k (67), 87.8% lost | 168.9 k (2,767), 30.0% lost | 0 (0) |
+| shm SPSC, busy-poll | 11.79 M (755) | 7.85 M (8,034) | 1.81 M (29,702) | 542.4 k (35,550) |
+| shm SPSC, futex wake | 9.82 M (628) | 10.43 M (10,679) | 1.62 M (26,483) | 466.4 k (30,568) |
+| shm SPSC, futex, 4 KiB fragments | n/a | n/a | n/a | 419.8 k (27,513) |
+| UDP loopback | 152.3 k (10) | 153.5 k (157) | 77.6 k (1,271) | n/a |
+| TCP loopback | 583.2 k (37) | 546.5 k (560) | 97.7 k (1,601) | 25.1 k (1,644) |
+| ROS 2 rclcpp, Fast DDS defaults | 41.4 k (3), 61.2% lost | 45.1 k (46), 63.1% lost | 33.9 k (555), 33.9% lost | 19.5 k (1,280), 11.9% lost |
 
 ## Every configuration
 
 | Transport | mode | size | rt | reps | rt_ok | msgs/s | MB/s | lost % | p50 us | p90 us | p99 us | p99.9 us (min..max over reps) | max us |
 |---|---|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| shm SPSC, busy-poll | latency | 64 | 0 | 3 | no | 3,547,601 | 227.1 | 0.00 | 0.20 | 0.26 | 0.46 | 7.57 (7.29..8.02) | 741 |
-| shm SPSC, busy-poll | latency | 1024 | 0 | 3 | no | 2,509,478 | 2,569.7 | 0.00 | 0.32 | 0.43 | 0.68 | 8.96 (7.23..10.2) | 564 |
-| shm SPSC, busy-poll | latency | 16384 | 0 | 3 | no | 300,316 | 4,920.4 | 0.00 | 3.60 | 4.26 | 7.40 | 35.2 (34.7..35.9) | 3,057 |
-| shm SPSC, busy-poll | latency | 65536 | 0 | 3 | no | 96,252 | 6,307.9 | 0.00 | 11.2 | 12.9 | 28.2 | 102 (91.4..106) | 781 |
-| shm SPSC, futex wake | latency | 64 | 0 | 3 | no | 19,679 | 1.3 | 0.00 | 49.1 | 58.6 | 83.4 | 440 (432..446) | 3,137 |
-| shm SPSC, futex wake | latency | 1024 | 0 | 3 | no | 18,751 | 19.2 | 0.00 | 51.4 | 62.9 | 90.0 | 458 (454..539) | 2,765 |
-| shm SPSC, futex wake | latency | 16384 | 0 | 3 | no | 17,767 | 291.1 | 0.00 | 54.3 | 62.7 | 87.8 | 441 (421..479) | 2,616 |
-| shm SPSC, futex wake | latency | 65536 | 0 | 3 | no | 15,646 | 1,025.4 | 0.00 | 61.0 | 74.0 | 110 | 562 (495..589) | 3,247 |
-| shm SPSC, futex, 4 KiB fragments | latency | 65536 | 0 | 3 | no | 15,275 | 1,001.1 | 0.00 | 62.0 | 75.2 | 110 | 573 (531..647) | 3,233 |
-| UDP loopback | latency | 64 | 0 | 3 | no | 14,427 | 0.9 | 0.00 | 67.9 | 79.9 | 111 | 649 (621..653) | 3,193 |
-| UDP loopback | latency | 1024 | 0 | 3 | no | 14,818 | 15.2 | 0.00 | 64.2 | 81.7 | 112 | 578 (530..592) | 3,189 |
-| UDP loopback | latency | 16384 | 0 | 3 | no | 12,067 | 197.7 | 0.00 | 79.3 | 95.4 | 130 | 675 (670..730) | 1,646 |
-| TCP loopback | latency | 64 | 0 | 3 | no | 12,754 | 0.8 | 0.00 | 76.1 | 90.3 | 122 | 672 (659..683) | 3,164 |
-| TCP loopback | latency | 1024 | 0 | 3 | no | 13,099 | 13.4 | 0.00 | 72.5 | 91.2 | 123 | 671 (630..5,806) | 3,203 |
-| TCP loopback | latency | 16384 | 0 | 3 | no | 11,790 | 193.2 | 0.00 | 81.2 | 94.7 | 129 | 695 (673..697) | 2,155 |
-| TCP loopback | latency | 65536 | 0 | 3 | no | 9,606 | 629.5 | 0.00 | 97.9 | 122 | 174 | 865 (807..989) | 1,550 |
-| ROS 2 rclcpp, Fast DDS defaults | latency | 64 | 0 | 3 | no | 4,547 | 0.3 | 0.00 | 209 | 249 | 344 | 1,508 (1,501..1,558) | 3,432 |
-| ROS 2 rclcpp, Fast DDS defaults | latency | 1024 | 0 | 3 | no | 4,555 | 4.7 | 0.00 | 209 | 249 | 364 | 1,536 (1,509..1,585) | 3,858 |
-| ROS 2 rclcpp, Fast DDS defaults | latency | 16384 | 0 | 3 | no | 4,385 | 71.8 | 0.00 | 218 | 255 | 340 | 1,537 (1,495..1,555) | 2,710 |
-| ROS 2 rclcpp, Fast DDS defaults | latency | 65536 | 0 | 3 | no | 3,941 | 258.3 | 0.00 | 240 | 299 | 453 | 1,604 (1,597..1,756) | 3,472 |
-| shm SPSC, busy-poll | latency | 64 | 1 | 3 | yes | 3,556,677 | 227.6 | 0.00 | 0.21 | 0.27 | 0.51 | 8.73 (7.63..8.85) | 957 |
-| shm SPSC, busy-poll | latency | 1024 | 1 | 3 | yes | 2,616,549 | 2,679.3 | 0.00 | 0.32 | 0.42 | 0.57 | 7.21 (6.78..7.22) | 1,104 |
-| shm SPSC, busy-poll | latency | 16384 | 1 | 3 | yes | 309,371 | 5,068.7 | 0.00 | 3.59 | 4.12 | 6.96 | 32.3 (31.2..38.4) | 3,137 |
-| shm SPSC, busy-poll | latency | 65536 | 1 | 3 | yes | 97,918 | 6,417.2 | 0.00 | 11.2 | 13.1 | 26.3 | 95.1 (93.5..102) | 2,215 |
-| shm SPSC, futex wake | latency | 64 | 1 | 3 | yes | 21,325 | 1.4 | 0.00 | 46.1 | 56.1 | 80.2 | 395 (371..450) | 1,337 |
-| shm SPSC, futex wake | latency | 1024 | 1 | 3 | yes | 20,714 | 21.2 | 0.00 | 45.6 | 56.7 | 84.9 | 420 (349..453) | 3,053 |
-| shm SPSC, futex wake | latency | 16384 | 1 | 3 | yes | 18,937 | 310.3 | 0.00 | 51.0 | 59.8 | 82.9 | 456 (409..460) | 3,190 |
-| shm SPSC, futex wake | latency | 65536 | 1 | 3 | yes | 16,660 | 1,091.8 | 0.00 | 57.3 | 68.5 | 98.5 | 517 (479..575) | 1,581 |
-| shm SPSC, futex, 4 KiB fragments | latency | 65536 | 1 | 3 | yes | 15,812 | 1,036.3 | 0.00 | 60.4 | 71.9 | 105 | 535 (522..541) | 1,374 |
-| UDP loopback | latency | 64 | 1 | 3 | yes | 15,610 | 1.0 | 0.00 | 60.1 | 74.3 | 112 | 578 (520..665) | 3,208 |
-| UDP loopback | latency | 1024 | 1 | 3 | yes | 15,026 | 15.4 | 0.00 | 64.2 | 75.2 | 114 | 567 (562..641) | 1,814 |
-| UDP loopback | latency | 16384 | 1 | 3 | yes | 12,594 | 206.3 | 0.00 | 75.9 | 88.9 | 136 | 674 (608..677) | 3,222 |
-| TCP loopback | latency | 64 | 1 | 3 | yes | 13,822 | 0.9 | 0.00 | 68.3 | 84.8 | 120 | 608 (566..699) | 3,224 |
-| TCP loopback | latency | 1024 | 1 | 3 | yes | 14,146 | 14.5 | 0.00 | 68.3 | 80.1 | 121 | 598 (564..656) | 2,005 |
-| TCP loopback | latency | 16384 | 1 | 3 | yes | 12,351 | 202.3 | 0.00 | 77.2 | 91.5 | 153 | 680 (596..720) | 2,962 |
-| TCP loopback | latency | 65536 | 1 | 3 | yes | 9,255 | 606.5 | 0.00 | 101 | 122 | 200 | 862 (847..877) | 3,294 |
-| ROS 2 rclcpp, Fast DDS defaults | latency | 64 | 1 | 3 | yes | 8,070 | 0.5 | 0.00 | 115 | 150 | 214 | 999 (927..1,046) | 3,257 |
-| ROS 2 rclcpp, Fast DDS defaults | latency | 1024 | 1 | 3 | yes | 7,894 | 8.1 | 0.00 | 117 | 153 | 232 | 1,013 (977..1,251) | 3,423 |
-| ROS 2 rclcpp, Fast DDS defaults | latency | 16384 | 1 | 3 | yes | 7,155 | 117.2 | 0.00 | 134 | 157 | 217 | 1,035 (1,014..1,136) | 1,873 |
-| ROS 2 rclcpp, Fast DDS defaults | latency | 65536 | 1 | 3 | yes | 5,142 | 337.0 | 0.00 | 183 | 229 | 364 | 1,478 (1,468..1,487) | 2,352 |
-| shm SPSC, busy-poll | throughput | 64 | 0 | 3 | no | 11,976,548 | 766.5 | 0.00 | - | - | - | - | - |
-| shm SPSC, busy-poll | throughput | 1024 | 0 | 3 | no | 9,264,906 | 9,487.3 | 0.00 | - | - | - | - | - |
-| shm SPSC, busy-poll | throughput | 16384 | 0 | 3 | no | 1,951,853 | 31,979.2 | 0.00 | - | - | - | - | - |
-| shm SPSC, busy-poll | throughput | 65536 | 0 | 3 | no | 567,208 | 37,172.6 | 0.00 | - | - | - | - | - |
-| shm SPSC, futex wake | throughput | 64 | 0 | 3 | no | 8,087,984 | 517.6 | 0.00 | - | - | - | - | - |
-| shm SPSC, futex wake | throughput | 1024 | 0 | 3 | no | 4,838,334 | 4,954.4 | 0.00 | - | - | - | - | - |
-| shm SPSC, futex wake | throughput | 16384 | 0 | 3 | no | 1,813,545 | 29,713.1 | 0.00 | - | - | - | - | - |
-| shm SPSC, futex wake | throughput | 65536 | 0 | 3 | no | 460,556 | 30,183.0 | 0.00 | - | - | - | - | - |
-| shm SPSC, futex, 4 KiB fragments | throughput | 65536 | 0 | 3 | no | 441,284 | 28,920.0 | 0.00 | - | - | - | - | - |
-| UDP loopback | throughput | 64 | 0 | 3 | no | 147,299 | 9.4 | 0.00 | - | - | - | - | - |
-| UDP loopback | throughput | 1024 | 0 | 3 | no | 152,183 | 155.8 | 0.00 | - | - | - | - | - |
-| UDP loopback | throughput | 16384 | 0 | 3 | no | 82,449 | 1,350.8 | 0.00 | - | - | - | - | - |
-| TCP loopback | throughput | 64 | 0 | 3 | no | 535,631 | 34.3 | 0.00 | - | - | - | - | - |
-| TCP loopback | throughput | 1024 | 0 | 3 | no | 516,882 | 529.3 | 0.00 | - | - | - | - | - |
-| TCP loopback | throughput | 16384 | 0 | 3 | no | 96,660 | 1,583.7 | 0.00 | - | - | - | - | - |
-| TCP loopback | throughput | 65536 | 0 | 3 | no | 26,021 | 1,705.3 | 0.00 | - | - | - | - | - |
-| ROS 2 rclcpp, Fast DDS defaults | throughput | 64 | 0 | 3 | no | 34,709 | 2.2 | 66.26 | - | - | - | - | - |
-| ROS 2 rclcpp, Fast DDS defaults | throughput | 1024 | 0 | 3 | no | 35,203 | 36.0 | 68.23 | - | - | - | - | - |
-| ROS 2 rclcpp, Fast DDS defaults | throughput | 16384 | 0 | 3 | no | 33,293 | 545.5 | 34.86 | - | - | - | - | - |
-| ROS 2 rclcpp, Fast DDS defaults | throughput | 65536 | 0 | 3 | no | 22,486 | 1,473.7 | 5.92 | - | - | - | - | - |
-| shm SPSC, busy-poll | throughput | 64 | 1 | 3 | yes | 12,130,408 | 776.4 | 0.00 | - | - | - | - | - |
-| shm SPSC, busy-poll | throughput | 1024 | 1 | 3 | yes | 8,867,558 | 9,080.4 | 0.00 | - | - | - | - | - |
-| shm SPSC, busy-poll | throughput | 16384 | 1 | 3 | yes | 1,492,638 | 24,455.4 | 0.00 | - | - | - | - | - |
-| shm SPSC, busy-poll | throughput | 65536 | 1 | 3 | yes | 560,989 | 36,765.0 | 0.00 | - | - | - | - | - |
-| shm SPSC, futex wake | throughput | 64 | 1 | 3 | yes | 7,386,758 | 472.8 | 0.00 | - | - | - | - | - |
-| shm SPSC, futex wake | throughput | 1024 | 1 | 3 | yes | 6,649,651 | 6,809.2 | 0.00 | - | - | - | - | - |
-| shm SPSC, futex wake | throughput | 16384 | 1 | 3 | yes | 1,512,521 | 24,781.2 | 0.00 | - | - | - | - | - |
-| shm SPSC, futex wake | throughput | 65536 | 1 | 3 | yes | 481,199 | 31,535.9 | 0.00 | - | - | - | - | - |
-| shm SPSC, futex, 4 KiB fragments | throughput | 65536 | 1 | 3 | yes | 453,373 | 29,712.3 | 0.00 | - | - | - | - | - |
-| UDP loopback | throughput | 64 | 1 | 3 | yes | 138,960 | 8.9 | 0.00 | - | - | - | - | - |
-| UDP loopback | throughput | 1024 | 1 | 3 | yes | 131,588 | 134.8 | 0.00 | - | - | - | - | - |
-| UDP loopback | throughput | 16384 | 1 | 3 | yes | 86,121 | 1,411.0 | 0.00 | - | - | - | - | - |
-| TCP loopback | throughput | 64 | 1 | 3 | yes | 530,575 | 34.0 | 0.00 | - | - | - | - | - |
-| TCP loopback | throughput | 1024 | 1 | 3 | yes | 149,164 | 152.7 | 0.00 | - | - | - | - | - |
-| TCP loopback | throughput | 16384 | 1 | 3 | yes | 99,343 | 1,627.7 | 0.00 | - | - | - | - | - |
-| TCP loopback | throughput | 65536 | 1 | 3 | yes | 27,499 | 1,802.2 | 0.00 | - | - | - | - | - |
-| ROS 2 rclcpp, Fast DDS defaults | throughput | 64 | 1 | 3 | yes | 53,204 | 3.4 | 90.01 | - | - | - | - | - |
-| ROS 2 rclcpp, Fast DDS defaults | throughput | 1024 | 1 | 3 | yes | 65,527 | 67.1 | 87.83 | - | - | - | - | - |
-| ROS 2 rclcpp, Fast DDS defaults | throughput | 16384 | 1 | 3 | yes | 168,905 | 2,767.3 | 29.96 | - | - | - | - | - |
-| ROS 2 rclcpp, Fast DDS defaults | throughput | 65536 | 1 | 3 | yes | 0 | 0.0 | 0.00 | - | - | - | - | - |
+| shm SPSC, busy-poll | latency | 64 | 0 | 3 | no | 3,483,069 | 222.9 | 0.00 | 0.21 | 0.26 | 0.33 | 8.56 (7.68..8.78) | 678 |
+| shm SPSC, busy-poll | latency | 1024 | 0 | 3 | no | 2,483,060 | 2,542.7 | 0.00 | 0.34 | 0.41 | 0.52 | 7.43 (7.42..7.58) | 971 |
+| shm SPSC, busy-poll | latency | 16384 | 0 | 3 | no | 277,827 | 4,551.9 | 0.00 | 3.77 | 4.39 | 6.85 | 41.3 (35.1..69.6) | 3,607 |
+| shm SPSC, busy-poll | latency | 65536 | 0 | 3 | no | 86,740 | 5,684.6 | 0.00 | 12.6 | 14.0 | 28.9 | 103 (102..106) | 1,230 |
+| shm SPSC, futex wake | latency | 64 | 0 | 3 | no | 19,047 | 1.2 | 0.00 | 50.6 | 61.9 | 87.2 | 402 (259..676) | 1,856 |
+| shm SPSC, futex wake | latency | 1024 | 0 | 3 | no | 19,071 | 19.5 | 0.00 | 50.3 | 61.0 | 84.4 | 387 (280..446) | 3,256 |
+| shm SPSC, futex wake | latency | 16384 | 0 | 3 | no | 17,526 | 287.1 | 0.00 | 53.2 | 67.3 | 95.1 | 320 (262..534) | 3,161 |
+| shm SPSC, futex wake | latency | 65536 | 0 | 3 | no | 16,298 | 1,068.1 | 0.00 | 57.6 | 71.7 | 106 | 463 (320..466) | 2,995 |
+| shm SPSC, futex, 4 KiB fragments | latency | 65536 | 0 | 3 | no | 15,331 | 1,004.7 | 0.00 | 61.1 | 76.5 | 106 | 479 (470..511) | 1,435 |
+| UDP loopback | latency | 64 | 0 | 3 | no | 14,600 | 0.9 | 0.00 | 64.8 | 79.3 | 109 | 504 (417..584) | 1,558 |
+| UDP loopback | latency | 1024 | 0 | 3 | no | 14,321 | 14.7 | 0.00 | 66.1 | 80.8 | 115 | 545 (526..746) | 1,714 |
+| UDP loopback | latency | 16384 | 0 | 3 | no | 12,137 | 198.8 | 0.00 | 78.5 | 95.6 | 139 | 597 (543..612) | 1,671 |
+| TCP loopback | latency | 64 | 0 | 3 | no | 12,780 | 0.8 | 0.00 | 74.9 | 90.6 | 129 | 565 (557..600) | 1,453 |
+| TCP loopback | latency | 1024 | 0 | 3 | no | 12,683 | 13.0 | 0.00 | 75.6 | 91.1 | 129 | 481 (394..507) | 1,436 |
+| TCP loopback | latency | 16384 | 0 | 3 | no | 11,741 | 192.4 | 0.00 | 80.7 | 98.4 | 139 | 642 (641..715) | 1,393 |
+| TCP loopback | latency | 65536 | 0 | 3 | no | 8,888 | 582.5 | 0.00 | 105 | 134 | 249 | 864 (758..997) | 2,832 |
+| ROS 2 rclcpp, Fast DDS defaults | latency | 64 | 0 | 3 | no | 4,323 | 0.3 | 0.00 | 219 | 265 | 431 | 1,488 (1,152..1,611) | 3,599 |
+| ROS 2 rclcpp, Fast DDS defaults | latency | 1024 | 0 | 3 | no | 4,169 | 4.3 | 0.00 | 226 | 279 | 478 | 1,496 (1,139..1,516) | 2,215 |
+| ROS 2 rclcpp, Fast DDS defaults | latency | 16384 | 0 | 3 | no | 4,016 | 65.8 | 0.00 | 236 | 284 | 471 | 1,390 (1,207..1,418) | 2,466 |
+| ROS 2 rclcpp, Fast DDS defaults | latency | 65536 | 0 | 3 | no | 3,585 | 235.0 | 0.00 | 264 | 327 | 564 | 1,596 (1,523..1,824) | 4,971 |
+| shm SPSC, busy-poll | throughput | 64 | 0 | 3 | no | 11,792,824 | 754.7 | 0.00 | - | - | - | - | - |
+| shm SPSC, busy-poll | throughput | 1024 | 0 | 3 | no | 7,845,944 | 8,034.2 | 0.00 | - | - | - | - | - |
+| shm SPSC, busy-poll | throughput | 16384 | 0 | 3 | no | 1,812,894 | 29,702.5 | 0.00 | - | - | - | - | - |
+| shm SPSC, busy-poll | throughput | 65536 | 0 | 3 | no | 542,442 | 35,549.5 | 0.00 | - | - | - | - | - |
+| shm SPSC, futex wake | throughput | 64 | 0 | 3 | no | 9,819,316 | 628.4 | 0.00 | - | - | - | - | - |
+| shm SPSC, futex wake | throughput | 1024 | 0 | 3 | no | 10,428,275 | 10,678.5 | 0.00 | - | - | - | - | - |
+| shm SPSC, futex wake | throughput | 16384 | 0 | 3 | no | 1,616,406 | 26,483.2 | 0.00 | - | - | - | - | - |
+| shm SPSC, futex wake | throughput | 65536 | 0 | 3 | no | 466,436 | 30,568.4 | 0.00 | - | - | - | - | - |
+| shm SPSC, futex, 4 KiB fragments | throughput | 65536 | 0 | 3 | no | 419,809 | 27,512.6 | 0.00 | - | - | - | - | - |
+| UDP loopback | throughput | 64 | 0 | 3 | no | 152,346 | 9.8 | 0.00 | - | - | - | - | - |
+| UDP loopback | throughput | 1024 | 0 | 3 | no | 153,458 | 157.1 | 0.00 | - | - | - | - | - |
+| UDP loopback | throughput | 16384 | 0 | 3 | no | 77,564 | 1,270.8 | 0.00 | - | - | - | - | - |
+| TCP loopback | throughput | 64 | 0 | 3 | no | 583,240 | 37.3 | 0.00 | - | - | - | - | - |
+| TCP loopback | throughput | 1024 | 0 | 3 | no | 546,526 | 559.6 | 0.00 | - | - | - | - | - |
+| TCP loopback | throughput | 16384 | 0 | 3 | no | 97,736 | 1,601.3 | 0.00 | - | - | - | - | - |
+| TCP loopback | throughput | 65536 | 0 | 3 | no | 25,080 | 1,643.7 | 0.00 | - | - | - | - | - |
+| ROS 2 rclcpp, Fast DDS defaults | throughput | 64 | 0 | 3 | no | 41,425 | 2.6 | 61.18 | - | - | - | - | - |
+| ROS 2 rclcpp, Fast DDS defaults | throughput | 1024 | 0 | 3 | no | 45,084 | 46.2 | 63.10 | - | - | - | - | - |
+| ROS 2 rclcpp, Fast DDS defaults | throughput | 16384 | 0 | 3 | no | 33,874 | 555.0 | 33.87 | - | - | - | - | - |
+| ROS 2 rclcpp, Fast DDS defaults | throughput | 65536 | 0 | 3 | no | 19,537 | 1,280.4 | 11.88 | - | - | - | - | - |

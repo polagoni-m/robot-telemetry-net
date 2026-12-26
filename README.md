@@ -17,7 +17,7 @@ No Boost.Asio or other networking framework: the point is the socket-level detai
 | Library | `librtn`: framing, CRC-32, explicit big-endian serialization, epoll/eventfd/timerfd reactor, TCP server and reconnecting client, UDP publisher/receiver, sequence tracker, multicast discovery, shared-memory publisher/subscriber, rtnlog writer/reader and recorder |
 | Tools | `telemetry_server` (simulated robot), `telemetry_client` (operator console), `rtn_loadgen` (N clients x M msgs/s, UDP packet rate, CRC throughput), `rtn_shm` (list/clean/pub/sub topics), `rtn_recorder`, `rtn_logtool` (info/topics/verify/export CSV), `rtn_ipc_bench` and `bench/ros2` (IPC benchmark), `rtn_recorder_crashtest` |
 | Tests | GoogleTest unit + localhost integration tests, randomized framing tests, multi-process shm and kill -9 tests, ASan/UBSan and TSan builds |
-| Experiments | loopback benchmarks, `tc netem` impairment runs, same-host IPC comparison (shm / TCP / UDP / ROS 2, with and without SCHED_FIFO), recorder throughput and 2 x 50 kill -9 recovery runs, scripted, results committed under [`results/`](results/) |
+| Experiments | loopback benchmarks, `tc netem` impairment runs, same-host IPC comparison (shm / TCP / UDP / ROS 2, with and without SCHED_FIFO), recorder throughput and 100 seeded kill -9 recovery trials (50 kill times under two fsync policies), scripted, results committed under [`results/`](results/) |
 
 
 ## Architecture
@@ -296,7 +296,7 @@ Logs of the last local runs: [`results/tests/`](results/tests/).
 
 ## Results
 
-All numbers below are copied from files in [`results/`](results/), which the scripts regenerate, and were measured with the tools in this repository. The loopback timings were taken with `CLOCK_MONOTONIC_RAW`, which is what the tools read. Timings in sections labelled `CLOCK_MONOTONIC` are from earlier runs on a clock that time synchronisation speeds up or slows down. While the loopback runs were made, `CLOCK_MONOTONIC_RAW` advanced 6.5 to 7.0% more than `CLOCK_MONOTONIC` in this VM (`results/bench/clock.csv`), so figures from the two clocks are not compared with each other. Loopback numbers are the **median of 3 runs** (5 s measured after a 1 s warm-up each); per-run rows are in the CSV files. Environment: WSL2 (kernel 6.18, Hyper-V VM) on an AMD Ryzen 5 8645HS laptop, 12 logical CPUs, GCC 13, Release build; server pinned to CPU 0, load generator to CPUs 1-11. The 1-minute load average was between 0.44 and 4.06 at the start and end of the benchmark sections, the benchmark itself included (`results/bench/machine_*.txt`, one file per section). Figures vary from run to run on this shared machine; the per-run rows show the spread. **Read [Limits](#limits-read-before-quoting-any-number) before quoting any of them.**
+All numbers below are copied from files in [`results/`](results/), which the scripts regenerate, and were measured with the tools in this repository. The loopback, SCHED_OTHER IPC and recorder timings were taken with `CLOCK_MONOTONIC_RAW`, which is what the tools read. Timings labelled `CLOCK_MONOTONIC` are from earlier runs on a clock that time synchronisation speeds up or slows down. While the loopback runs were made, `CLOCK_MONOTONIC_RAW` advanced 6.5 to 7.0% more than `CLOCK_MONOTONIC` in this VM (`results/bench/clock.csv`); during the IPC runs it was 6.6 to 9.4% and during the recorder and crash runs 2.5 to 8.6% (`clock.csv` in `results/ipc/` and `results/recorder/`), so figures from the two clocks are not compared with each other. Loopback numbers are the **median of 3 runs** (5 s measured after a 1 s warm-up each); per-run rows are in the CSV files. Environment: WSL2 (kernel 6.18, Hyper-V VM) on an AMD Ryzen 5 8645HS laptop, 12 logical CPUs, GCC 13, Release build; server pinned to CPU 0, load generator to CPUs 1-11. The 1-minute load average was between 0.44 and 4.06 at the start and end of the benchmark sections, the benchmark itself included (`results/bench/machine_*.txt`, one file per section). Figures vary from run to run on this shared machine; the per-run rows show the spread. **Read [Limits](#limits-read-before-quoting-any-number) before quoting any of them.**
 
 ### TCP on loopback ([`results/bench/summary.md`](results/bench/summary.md))
 
@@ -410,31 +410,22 @@ Notes: the server's 500 Hz timer coalesces missed expirations instead of burstin
 
 ### Same-host IPC: shared memory vs TCP, UDP and ROS 2 ([`results/ipc/summary.md`](results/ipc/summary.md))
 
-*Clock for the timings in this section: `CLOCK_MONOTONIC` (taken before the switch, see [Results](#results)).*
+*Clock: `CLOCK_MONOTONIC_RAW` for the SCHED_OTHER tables, `CLOCK_MONOTONIC` for the SCHED_FIFO tables. The SCHED_FIFO tables come from an earlier session with a different load, so the two groups are not compared with each other.*
 
-`scripts/bench_ipc.sh` runs `rtn_ipc_bench` (two forked processes) for every transport and size, without and with real-time scheduling, three times; the tables are the **median of the 3 repetitions** (`results/ipc/ipc.csv` has every run, `summary.md` every percentile and the p99.9 spread). Latency is the **round trip** A -> B -> A with one message in flight, 1 s warm-up then 3 s of samples (up to 2 million). Throughput is a one-way stream counted at the receiver, 0.5 s warm-up then 2 s. CRC is off on every path, so only the transport is compared. "RT" means both processes at `SCHED_FIFO` priority 80 with `mlockall`, pinned to CPUs 4 and 6 (different physical cores). SCHED_FIFO does work for this user inside WSL2 once `RLIMIT_RTPRIO` is raised (`chrt -f 80` check recorded in `machine_rep*.txt`; `sched_rt_runtime_us` is 950000/1000000), but the VM's virtual CPUs are themselves ordinary threads scheduled by Windows, so this is not real-time behaviour. Other work (PX4/Gazebo, a Zephyr simulation) ran on the laptop throughout: 1-minute load average between 2.46 and 12.32 across the three repetitions, recorded in `results/ipc/machine_rep1.txt` to `machine_rep3.txt`.
+`scripts/bench_ipc.sh` runs `rtn_ipc_bench` (two forked processes) for every transport and size, three times; the tables are the **median of the 3 repetitions** (`results/ipc/ipc.csv` has every run, `summary.md` every percentile and the p99.9 spread; the SCHED_FIFO runs are in `results/ipc/fifo/`). Latency is the **round trip** A -> B -> A with one message in flight, 1 s warm-up then 3 s of samples (up to 2 million). Throughput is a one-way stream counted at the receiver, 0.5 s warm-up then 2 s. CRC is off on every path, so only the transport is compared.
+
+In the SCHED_OTHER runs neither process is pinned. The laptop was otherwise idle (0% CPU busy just before and after each repetition) with a 1-minute load average between 0.22 and 1.85 (`results/ipc/machine_rep1.txt` to `machine_rep3.txt`). `RT_MODES=0 scripts/bench_ipc.sh` runs this group alone.
 
 Round-trip latency p50 / p99 / p99.9 in microseconds, SCHED_OTHER, not pinned:
 
 | Transport | 64 B | 1 KiB | 16 KiB | 64 KiB |
 |---|---:|---:|---:|---:|
-| shm SPSC, busy-poll | 0.20 / 0.46 / 7.57 | 0.32 / 0.68 / 8.96 | 3.60 / 7.40 / 35.2 | 11.2 / 28.2 / 102 |
-| shm SPSC, futex wake | 49.1 / 83.4 / 440 | 51.4 / 90.0 / 458 | 54.3 / 87.8 / 441 | 61.0 / 110 / 562 |
-| shm SPSC, futex, 16 x 4 KiB fragments | | | | 62.0 / 110 / 573 |
-| UDP loopback | 67.9 / 111 / 649 | 64.2 / 112 / 578 | 79.3 / 130 / 675 | n/a (exceeds one datagram) |
-| TCP loopback | 76.1 / 122 / 672 | 72.5 / 123 / 671 | 81.2 / 129 / 695 | 97.9 / 174 / 865 |
-| ROS 2 rclcpp, Fast DDS defaults | 209 / 344 / 1,508 | 209 / 364 / 1,536 | 218 / 340 / 1,537 | 240 / 453 / 1,604 |
-
-Same, SCHED_FIFO 80 + pinned:
-
-| Transport | 64 B | 1 KiB | 16 KiB | 64 KiB |
-|---|---:|---:|---:|---:|
-| shm SPSC, busy-poll | 0.21 / 0.51 / 8.73 | 0.32 / 0.57 / 7.21 | 3.59 / 6.96 / 32.3 | 11.2 / 26.3 / 95.1 |
-| shm SPSC, futex wake | 46.1 / 80.2 / 395 | 45.6 / 84.9 / 420 | 51.0 / 82.9 / 456 | 57.3 / 98.5 / 517 |
-| shm SPSC, futex, 16 x 4 KiB fragments | | | | 60.4 / 105 / 535 |
-| UDP loopback | 60.1 / 112 / 578 | 64.2 / 114 / 567 | 75.9 / 136 / 674 | n/a |
-| TCP loopback | 68.3 / 120 / 608 | 68.3 / 121 / 598 | 77.2 / 153 / 680 | 101 / 200 / 862 |
-| ROS 2 rclcpp, Fast DDS defaults | 115 / 214 / 999 | 117 / 232 / 1,013 | 134 / 217 / 1,035 | 183 / 364 / 1,478 |
+| shm SPSC, busy-poll | 0.21 / 0.33 / 8.56 | 0.34 / 0.52 / 7.43 | 3.77 / 6.85 / 41.3 | 12.6 / 28.9 / 103 |
+| shm SPSC, futex wake | 50.6 / 87.2 / 402 | 50.3 / 84.4 / 387 | 53.2 / 95.1 / 320 | 57.6 / 106 / 463 |
+| shm SPSC, futex, 16 x 4 KiB fragments |  |  |  | 61.1 / 106 / 479 |
+| UDP loopback | 64.8 / 109 / 504 | 66.1 / 115 / 545 | 78.5 / 139 / 597 | n/a (exceeds one datagram) |
+| TCP loopback | 74.9 / 129 / 565 | 75.6 / 129 / 481 | 80.7 / 139 / 642 | 105 / 249 / 864 |
+| ROS 2 rclcpp, Fast DDS defaults | 219 / 431 / 1,488 | 226 / 478 / 1,496 | 236 / 471 / 1,390 | 264 / 564 / 1,596 |
 
 ![IPC latency](results/ipc/ipc_latency.png)
 
@@ -442,81 +433,95 @@ Throughput, messages/s (payload MB/s), SCHED_OTHER, not pinned:
 
 | Transport | 64 B | 1 KiB | 16 KiB | 64 KiB |
 |---|---:|---:|---:|---:|
-| shm SPSC, busy-poll | 11.98 M (766) | 9.26 M (9,487) | 1.95 M (31,979) | 567.2 k (37,173) |
-| shm SPSC, futex wake | 8.09 M (518) | 4.84 M (4,954) | 1.81 M (29,713) | 460.6 k (30,183) |
-| shm SPSC, futex, 16 x 4 KiB fragments | | | | 441.3 k (28,920) |
-| UDP loopback | 147.3 k (9) | 152.2 k (156) | 82.4 k (1,351) | n/a |
-| TCP loopback | 535.6 k (34) | 516.9 k (529) | 96.7 k (1,584) | 26.0 k (1,705) |
-| ROS 2 rclcpp, Fast DDS defaults (received; % not delivered) | 34.7 k (2), 66.3% | 35.2 k (36), 68.2% | 33.3 k (545), 34.9% | 22.5 k (1,474), 5.9% |
+| shm SPSC, busy-poll | 11.79 M (755) | 7.85 M (8,034) | 1.81 M (29,702) | 542.4 k (35,550) |
+| shm SPSC, futex wake | 9.82 M (628) | 10.43 M (10,679) | 1.62 M (26,483) | 466.4 k (30,568) |
+| shm SPSC, futex, 16 x 4 KiB fragments |  |  |  | 419.8 k (27,513) |
+| UDP loopback | 152.3 k (10) | 153.5 k (157) | 77.6 k (1,271) | n/a |
+| TCP loopback | 583.2 k (37) | 546.5 k (560) | 97.7 k (1,601) | 25.1 k (1,644) |
+| ROS 2 rclcpp, Fast DDS defaults (received; % not delivered) | 41.4 k (3), 61.2% | 45.1 k (46), 63.1% | 33.9 k (555), 33.9% | 19.5 k (1,280), 11.9% |
 
-Same, SCHED_FIFO 80 + pinned:
+![IPC throughput](results/ipc/ipc_throughput.png)
+
+What these tables show:
+- **At 64 B, busy-polling shared memory is more than two orders of magnitude faster than everything else**: a round trip in 0.21 us at the median against 51 us with a futex wake-up, 65 us for UDP, 75 us for TCP and 219 us for ROS 2. At 64 KiB copying dominates and the gap to the futex shrinks to 4.6 times (12.6 against 57.6 us). The cost of a busy-poll subscriber is a whole core spinning per waiting thread.
+- **With a futex the wake-up is the latency.** The shm futex RTT (two wake-ups) is 50 to 53 us at every size up to 16 KiB, so it is mostly the cost of waking a sleeping thread in this VM, not of moving data; it beats UDP and TCP by 14 to 28 us at these sizes because no socket stack is involved, and it costs no CPU while idle. The futex is also cheap when nobody sleeps: the publisher only calls `FUTEX_WAKE` if a waiter announced itself, so futex-mode throughput is 1.6 to 10.4 million messages per second up to 16 KiB. At 1 KiB its median is above busy-polling (10.43 M against 7.85 M); the runs of the two modes overlap there.
+- **Fragmenting 64 KiB into 16 x 4 KiB slots costs 3.5 us** of round trip (61.1 against 57.6 us) and 10% of throughput, so slot size can be chosen for memory use rather than for the largest message.
+- **The shm throughput at 16 and 64 KiB (26 to 36 GB/s) is cache-resident.** The streaming ring (2 MiB of slots at these sizes) fits in the L3 cache and the receiver only copies each message once; it is not DRAM bandwidth and would not survive a receiver that does real work on the data.
+- **ROS 2 with default settings loses 12 to 63% of a flood** (`QoS(10)` keep-last, reliable): 61% at 64 B, 63% at 1 KiB, 34% at 16 KiB and 12% at 64 KiB. The publisher outruns the executor and old samples are overwritten in the history, so the "received" rate is the subscriber's limit.
+- **Not tested:** Fast DDS data-sharing and loaned messages. Both need a bounded (fixed-size) message type; `std_msgs/UInt8MultiArray` is unbounded, so they cannot apply, and a custom bounded message package was out of scope. The ROS 2 numbers are therefore default Fast DDS over its shared-memory transport with serialization, not its zero-copy path.
+
+**SCHED_FIFO (`CLOCK_MONOTONIC`, earlier session).** Both processes at `SCHED_FIFO` priority 80 with `mlockall`, pinned to CPUs 4 and 6 (different physical cores). SCHED_FIFO works for this user inside WSL2 once `RLIMIT_RTPRIO` is raised (`chrt -f 80` check recorded in `results/ipc/fifo/machine_rep*.txt`; `sched_rt_runtime_us` is 950000/1000000), but the VM's virtual CPUs are themselves ordinary threads scheduled by Windows, so this is not real-time behaviour. Other work (PX4/Gazebo, a Zephyr simulation) ran on the laptop during these runs: 1-minute load average between 2.46 and 12.32.
+
+Round-trip latency p50 / p99 / p99.9 in microseconds, SCHED_FIFO 80 + pinned:
+
+| Transport | 64 B | 1 KiB | 16 KiB | 64 KiB |
+|---|---:|---:|---:|---:|
+| shm SPSC, busy-poll | 0.21 / 0.51 / 8.73 | 0.32 / 0.57 / 7.21 | 3.59 / 6.96 / 32.3 | 11.2 / 26.3 / 95.1 |
+| shm SPSC, futex wake | 46.1 / 80.2 / 395 | 45.6 / 84.9 / 420 | 51.0 / 82.9 / 456 | 57.3 / 98.5 / 517 |
+| shm SPSC, futex, 16 x 4 KiB fragments |  |  |  | 60.4 / 105 / 535 |
+| UDP loopback | 60.1 / 112 / 578 | 64.2 / 114 / 567 | 75.9 / 136 / 674 | n/a |
+| TCP loopback | 68.3 / 120 / 608 | 68.3 / 121 / 598 | 77.2 / 153 / 680 | 101 / 200 / 862 |
+| ROS 2 rclcpp, Fast DDS defaults | 115 / 214 / 999 | 117 / 232 / 1,013 | 134 / 217 / 1,035 | 183 / 364 / 1,478 |
+
+Throughput, messages/s (payload MB/s), SCHED_FIFO 80 + pinned:
 
 | Transport | 64 B | 1 KiB | 16 KiB | 64 KiB |
 |---|---:|---:|---:|---:|
 | shm SPSC, busy-poll | 12.13 M (776) | 8.87 M (9,080) | 1.49 M (24,455) | 561.0 k (36,765) |
 | shm SPSC, futex wake | 7.39 M (473) | 6.65 M (6,809) | 1.51 M (24,781) | 481.2 k (31,536) |
-| shm SPSC, futex, 16 x 4 KiB fragments | | | | 453.4 k (29,712) |
+| shm SPSC, futex, 16 x 4 KiB fragments |  |  |  | 453.4 k (29,712) |
 | UDP loopback | 139.0 k (9) | 131.6 k (135) | 86.1 k (1,411) | n/a |
 | TCP loopback | 530.6 k (34) | 149.2 k (153) | 99.3 k (1,628) | 27.5 k (1,802) |
 | ROS 2 rclcpp, Fast DDS defaults (received; % not delivered) | 53.2 k (3), 90.0% | 65.5 k (67), 87.8% | 168.9 k (2,767), 30.0% | 0 (see below) |
 
-![IPC throughput](results/ipc/ipc_throughput.png)
-
-What the tables show:
-- **Busy-polling shared memory is two orders of magnitude below everything else**: a 64 B round trip in 0.20 us at the median against 49 us with a futex wake-up, 68 us for UDP, 76 us for TCP and 209 us for ROS 2. The cost of a busy-poll subscriber is a whole core spinning per waiting thread.
-- **With a futex the wake-up is the latency.** The shm futex RTT (two wake-ups) is about 50 us at every size up to 16 KiB, so it is mostly the cost of waking a sleeping thread in this VM, not of moving data; it still beats UDP and TCP by 13 to 37 us because no socket stack is involved, and it costs no CPU while idle. The futex is also cheap when nobody sleeps: the publisher only calls `FUTEX_WAKE` if a waiter announced itself, so futex-mode throughput stays in the millions of messages per second.
-- **Fragmenting 64 KiB into 16 x 4 KiB slots costs about 1 us** of round trip (62.0 vs 61.0 us), so slot size can be chosen for memory use rather than for the largest message.
-- **The shm throughput at 16 and 64 KiB (24 to 37 GB/s) is cache-resident.** The streaming ring (2 MiB of slots at these sizes) fits in the L3 cache and the receiver only copies each message once; it is not DRAM bandwidth and would not survive a receiver that does real work on the data.
-- **RT scheduling barely moves the medians** in this VM (busy-poll unchanged, futex 3 to 6 us better), and the tails do not consistently improve. For ROS 2 it roughly halves latency (209 -> 115 us at 64 B), presumably because pinning keeps Fast DDS's threads on warm caches; this is inferred, not profiled.
-- **ROS 2 with default settings drops most of a flood** (`QoS(10)` keep-last, reliable): the publisher outruns the executor and old samples are overwritten in the history, so the "received" rate is the subscriber's limit. At 64 KiB with SCHED_FIFO and pinning, all three repetitions delivered **zero** messages in 2 s. A follow-up check (`results/ipc/ros2_64k_fifo_check.txt`, one run each) delivered 25,050 msg/s pinned without FIFO, 21,207 msg/s with FIFO unpinned and 20,769 msg/s with neither: a FIFO publisher spinning on one pinned CPU starves Fast DDS's own threads, which inherit both the priority and the affinity. That is a real hazard of naive RT configuration, not a measurement of DDS.
-- **Not tested:** Fast DDS data-sharing and loaned messages. Both need a bounded (fixed-size) message type; `std_msgs/UInt8MultiArray` is unbounded, so they cannot apply, and a custom bounded message package was out of scope. The ROS 2 numbers are therefore default Fast DDS over its shared-memory transport with serialization, not its zero-copy path.
+At 64 KiB, ROS 2 delivered **zero** messages in 2 s in all three repetitions. A follow-up check in the same session (`results/ipc/fifo/ros2_64k_fifo_check.txt`, one run each) delivered 25,050 msg/s pinned without FIFO, 21,207 msg/s with FIFO unpinned and 20,769 msg/s with neither: a FIFO publisher spinning on one pinned CPU starves Fast DDS's own threads, which inherit both the priority and the affinity. That is a real hazard of naive RT configuration, not a measurement of DDS.
 
 ### Recorder ([`results/recorder/summary.md`](results/recorder/summary.md))
 
-*Clock for the timings in this section: `CLOCK_MONOTONIC` (taken before the switch, see [Results](#results)).*
+*Clock for the timings in this section: `CLOCK_MONOTONIC_RAW`.*
 
-`scripts/bench_recorder.sh`: `rtn_shm pub` floods an SPSC topic, `rtn_recorder` (futex wait, `--backpressure`, 1 MiB chunks, 64 MB rotation keeping 4 files) records it for 3 s, and `rtn_logtool verify` checks every output file. Medians of 3 repetitions (`recorder_throughput.csv` has every run); recorder CPU is user + system time of the recorder process over its wall time (100% = one core). Load average 3.54 at the start and 3.41 at the end, with a Zephyr simulation and a Python job using about 1.5 cores (`results/recorder/machine.txt`). "ext4" is the WSL2 Linux filesystem, which lives inside a VHDX virtual-disk file on the laptop's NTFS SSD; "tmpfs" is `/dev/shm`.
+`scripts/bench_recorder.sh`: `rtn_shm pub` floods an SPSC topic, `rtn_recorder` (futex wait, `--backpressure`, 1 MiB chunks, 64 MB rotation keeping 4 files) records it for 3 s, and `rtn_logtool verify` checks every output file. Medians of 3 repetitions (`recorder_throughput.csv` has every run); recorder CPU is user + system time of the recorder process over its wall time (100% = one core). The crash runs below followed directly; at their start no other process used more than 1.2% of a core, and the 1-minute load average was 2.11 then and 1.89 at their end (`results/recorder/machine.txt`). "ext4" is the WSL2 Linux filesystem, which lives inside a VHDX virtual-disk file on the laptop's NTFS SSD; "tmpfs" is `/dev/shm`.
 
 | Target | Record size | Publish rate | fsync | msgs/s | payload MB/s (min..max) | recorder CPU | fsync avg / max | dropped |
 |---|---:|---:|---|---:|---:|---:|---:|---:|
-| ext4 | 64 B | max | none | 1,796,542 | 115.0 (104..130) | 115% | - | 0 |
-| ext4 | 64 B | max | interval (100 ms) | 2,054,925 | 131.5 (130..133) | 120% | 46.9 / 55.8 ms | 0 |
-| ext4 | 64 B | max | every chunk | 1,753,647 | 112.2 (106..115) | 83% | 3.8 / 14.2 ms | 0 |
-| tmpfs | 64 B | max | none | 1,849,601 | 118.4 (118..130) | 116% | - | 0 |
-| ext4 | 1 KiB | max | none | 215,932 | 221.1 (218..222) | 100% | - | 0 |
-| ext4 | 1 KiB | max | interval (100 ms) | 231,532 | 237.1 (220..268) | 95% | 48.1 / 59.4 ms | 0 |
-| ext4 | 1 KiB | max | every chunk | 163,669 | 167.6 (157..171) | 55% | 3.4 / 47.4 ms | 0 |
-| tmpfs | 1 KiB | max | none | 208,590 | 213.6 (213..222) | 100% | - | 0 |
-| ext4 | 16 KiB | max | none | 18,414 | 301.7 (301..304) | 95% | - | 0 |
-| ext4 | 16 KiB | max | interval (100 ms) | 18,285 | 299.6 (286..306) | 86% | 52.3 / 295.4 ms | 0 |
-| ext4 | 16 KiB | max | every chunk | 10,375 | 170.0 (160..174) | 52% | 3.5 / 49.5 ms | 0 |
-| tmpfs | 16 KiB | max | none | 18,363 | 300.9 (295..320) | 99% | - | 0 |
-| ext4 | 1 KiB | 10,000/s | interval (100 ms) | 9,986 | 10.2 | 13% | 18.4 / 27.9 ms | 0 |
-| ext4 | 64 B | 100,000/s | interval (100 ms) | 99,854 | 6.4 | 29% | 16.8 / 22.6 ms | 0 |
+| ext4 | 64 B | max | none | 3,038,734 | 194.5 (194..200) | 135% | - | 0 |
+| ext4 | 64 B | max | interval (100 ms) | 2,766,895 | 177.1 (174..184) | 119% | 69.5 / 294.4 ms | 0 |
+| ext4 | 64 B | max | every chunk | 1,872,832 | 119.9 (120..120) | 72% | 3.5 / 45.7 ms | 0 |
+| tmpfs | 64 B | max | none | 3,218,596 | 206.0 (200..211) | 144% | - | 0 |
+| ext4 | 1 KiB | max | none | 263,163 | 269.5 (265..272) | 104% | - | 0 |
+| ext4 | 1 KiB | max | interval (100 ms) | 275,917 | 282.5 (253..298) | 91% | 64.1 / 290.5 ms | 0 |
+| ext4 | 1 KiB | max | every chunk | 163,994 | 167.9 (160..170) | 46% | 3.8 / 113.4 ms | 0 |
+| tmpfs | 1 KiB | max | none | 268,387 | 274.8 (269..278) | 108% | - | 0 |
+| ext4 | 16 KiB | max | none | 19,015 | 311.5 (311..313) | 91% | - | 0 |
+| ext4 | 16 KiB | max | interval (100 ms) | 20,072 | 328.9 (300..337) | 78% | 52.1 / 138.5 ms | 0 |
+| ext4 | 16 KiB | max | every chunk | 10,320 | 169.1 (159..180) | 44% | 3.8 / 311.2 ms | 0 |
+| tmpfs | 16 KiB | max | none | 18,881 | 309.4 (302..319) | 91% | - | 0 |
+| ext4 | 1 KiB | 10,000/s | interval (100 ms) | 9,986 | 10.2 | 11% | 14.3 / 18.1 ms | 0 |
+| ext4 | 64 B | 100,000/s | interval (100 ms) | 99,863 | 6.4 | 26% | 12.8 / 13.3 ms | 0 |
 
 ![Recorder throughput](results/recorder/recorder_throughput.png)
 
-Every output file of every run verified (all chunk CRCs, footer present and matching). tmpfs is no faster than ext4 without fsync, so the recorder, not the disk, is the limit at full rate: one capture thread copying into the chunk plus a writer thread computing two byte-wise CRC-32s per chunk, about one core in total (inferred from the CPU column and the tmpfs comparison, not profiled). A per-chunk `fdatasync` is what costs throughput (16 KiB: 300 -> 170 MB/s), because the writer waits for the virtual disk on every 1 MiB chunk. At realistic rates the cost is small: 10,000 records/s of 1 KiB takes 13% of one core.
+Every output file of every run verified (all chunk CRCs, footer present and matching). Without fsync, tmpfs and ext4 are within 6% of each other at every record size, so the recorder, not the disk, is the limit at full rate: one capture thread copying into the chunk plus a writer thread computing two byte-wise CRC-32s per chunk, 0.9 to 1.4 cores in total (inferred from the CPU column and the tmpfs comparison, not profiled). A per-chunk `fdatasync` is what costs throughput (64 B: 194 -> 120 MB/s, 1 KiB: 269 -> 168 MB/s, 16 KiB: 312 -> 169 MB/s), because the writer waits for the virtual disk on every 1 MiB chunk. At realistic rates the cost is small: 10,000 records/s of 1 KiB takes 11% of one core.
 
-### Recorder crash recovery: 2 x 50 kills ([`results/recorder/summary.md`](results/recorder/summary.md))
+### Recorder crash recovery: 100 seeded kills ([`results/recorder/summary.md`](results/recorder/summary.md))
 
-*Clock for the timings in this section: `CLOCK_MONOTONIC` (taken before the switch, see [Results](#results)).*
+*Clock for the timings in this section: `CLOCK_MONOTONIC_RAW`.*
 
-`rtn_recorder_crashtest` starts a real `rtn_recorder` process (64 KiB chunks, 50 ms maximum chunk age, 2 MB rotation), publishes 200 B messages at 20,000 msg/s on a reliable SPSC topic, sends `SIGKILL` at a random moment between 200 and 1,500 ms, then scans every file the recorder left. "Taken from the ring" is the publisher's sequence minus what was still unread in the ring, so the difference to "recovered" is exactly what died inside the recorder. 50 kills per fsync policy, seed 7 (`crash_fsync_none.csv`, `crash_fsync_chunk.csv`).
+`rtn_recorder_crashtest` starts a real `rtn_recorder` process (64 KiB chunks, 50 ms maximum chunk age, 2 MB rotation), publishes 200 B messages at 20,000 msg/s on a reliable SPSC topic, sends `SIGKILL` at a pseudo-random moment between 200 and 1,500 ms, then scans every file the recorder left. "Taken from the ring" is the publisher's sequence minus what was still unread in the ring, so the difference to "recovered" is exactly what died inside the recorder. One fixed seed (`--seed 7`) gives 50 kill times, and each is run under two fsync policies: 100 trials in all (`crash_fsync_none.csv`, `crash_fsync_chunk.csv`). Because both policies are killed at the same 50 times, the two files are nearly identical: they differ in one trial, where 9 messages were still unread in the ring when the recorder was killed.
 
 | | fsync none | fsync every chunk |
 |---|---:|---:|
 | kills where every complete chunk was recovered, with no hole, no bad chunk and every payload byte correct | **50 / 50** | **50 / 50** |
-| files scanned / of which closed cleanly by rotation | 123 / 73 | 122 / 72 |
+| files scanned / of which closed cleanly by rotation | 123 / 73 | 123 / 73 |
 | newest file ending in a torn chunk (reported as truncation) | 0 / 50 | 0 / 50 |
-| messages recovered / taken from the ring | 853,245 / 860,260 | 848,717 / 860,260 |
-| lost per kill, median / max | 148 / 281 messages (7.4 / 14.1 ms of data) | 150 / 3,882 messages (7.5 / 194.1 ms) |
-| kills where the loss fit within one chunk (283 messages) | 50 / 50 | 48 / 50 |
+| messages recovered / taken from the ring | 853,245 / 860,251 | 853,245 / 860,260 |
+| lost per kill, median / max | 148 / 281 messages (7.4 / 14.1 ms of data) | 148 / 281 messages (7.4 / 14.1 ms of data) |
+| kills where the loss fit within one chunk (283 messages) | 50 / 50 | 50 / 50 |
 | corrupt chunks / sequence gaps / payload mismatches | 0 / 0 / 0 | 0 / 0 / 0 |
 
 ![Crash loss](results/recorder/recorder_crash_loss.png)
 
-The loss is always a tail: nothing before the last written chunk is ever missing. With `fsync none` it was never more than the one chunk being filled. With `fsync chunk`, two kills lost more (up to 3,882 messages, 194 ms): a slow `fdatasync` held the writer while sealed chunks queued in memory, so the real bound is "the open chunk plus whatever is queued for the writer" (at most `--max-pending` chunks). No torn chunk appeared on disk in these runs because each chunk goes out in one `writev` of about 64 KiB to the page cache, and `SIGKILL` does not interrupt a write already in the kernel; the torn-tail path is covered by the unit tests, which cut a file at every byte offset. A process kill is not a power cut: data in the page cache survives a `kill -9`, so this experiment tests the format and the recovery code, not the fsync policy (see Limits).
+The loss is always a tail: nothing before the last written chunk is ever missing. In all 100 trials it fit within the one chunk being filled: at most 281 messages, 14.1 ms of data. The general bound is the open chunk plus whatever sealed chunks are queued for the writer (at most `--max-pending`), for example while a slow `fdatasync` holds it up; none were lost that way here. No torn chunk appeared on disk in these runs because each chunk goes out in one `writev` of about 64 KiB to the page cache, and `SIGKILL` does not interrupt a write already in the kernel; the torn-tail path is covered by the unit tests, which cut a file at every byte offset. A process kill is not a power cut: data in the page cache survives a `kill -9`, so this experiment tests the format and the recovery code, not the fsync policy (see Limits).
 
 ### Tests and static analysis
 
@@ -532,11 +537,11 @@ The loss is always a tail: nothing before the last written chunk is ever missing
 - **Telemetry has no congestion response** and a fixed rate; under sustained loss it keeps sending, which is fine on a LAN and unfriendly on a shared WAN.
 - **Housekeeping is O(clients) per 10 ms tick** (idle and heartbeat checks scan every session). Fine for thousands of clients, not for 100k; a timer wheel would fix it.
 - **Out of file descriptors** (`EMFILE` on accept) is only logged; with level-triggered epoll the listener stays readable and the loop busy-polls until an fd frees up. The usual fix is a reserved spare fd to accept-and-close.
-- **WSL2 on a shared laptop is not a real-time system.** SCHED_FIFO and pinning are honoured by the Linux guest, but its virtual CPUs are scheduled by Windows alongside everything else on the laptop (other simulation jobs ran during every benchmark), so tails up to milliseconds appear in every configuration (`max us` in `results/ipc/summary.md`). The IPC and recorder numbers are medians of 3 repetitions with the load recorded next to them, not a characterisation of an RTOS or of robot hardware.
+- **WSL2 on a shared laptop is not a real-time system.** SCHED_FIFO and pinning are honoured by the Linux guest, but its virtual CPUs are scheduled by Windows alongside everything else on the laptop (simulation jobs ran during the SCHED_FIFO runs), so tails reach milliseconds: in the SCHED_OTHER runs the slowest round trip of a configuration is 0.7 to 5.0 ms (`max us` in `results/ipc/summary.md`, median of 3 repetitions). The IPC and recorder numbers are medians of 3 repetitions with the load recorded next to them, not a characterisation of an RTOS or of robot hardware.
 - **IPC latency is a round trip**, not one-way, and the shm busy-poll figures assume a dedicated spinning core per subscriber. Shared-memory throughput at large sizes is measured with a cache-resident ring and a receiver that only copies.
 - **The ROS 2 comparison uses default settings**: rclcpp, Fast DDS defaults, `QoS(10)`, `std_msgs/UInt8MultiArray`, single-threaded executor. Data-sharing / loaned messages (zero-copy) were not tested because they need a bounded message type; a tuned DDS configuration would be faster.
 - **The recorder is not a production logger.** No compression, no schema or message-definition storage, no encryption, a single writer thread, byte-wise CRC-32 (the throughput limit), and a format of this project's own (not MCAP, not rosbag).
-- **Crash tests are process crashes.** `kill -9` leaves the page cache intact, so the 2 x 50 kills test the file format and recovery, not durability across power loss. Durability depends on `fdatasync` reaching stable storage, and inside WSL2 ext4 sits in a VHDX file on NTFS, whose flush behaviour is Windows' and was not verified. The fsync latencies above are those of this virtual disk, not of an SSD on a robot computer.
+- **Crash tests are process crashes.** `kill -9` leaves the page cache intact, so the 100 kills test the file format and recovery, not durability across power loss. Durability depends on `fdatasync` reaching stable storage, and inside WSL2 ext4 sits in a VHDX file on NTFS, whose flush behaviour is Windows' and was not verified. The fsync latencies above are those of this virtual disk, not of an SSD on a robot computer.
 - The open-loop load generator delays (never skips) sends when its window is full, and measures latency from the actual send time, so it partly hides queueing delay (coordinated omission). The `late sends` column counts sends that ran more than 1 ms behind schedule.
 
 ## Next steps

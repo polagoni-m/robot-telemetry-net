@@ -168,7 +168,7 @@ $q \ge 1$ MiB, resumes when $q \le 256$ KiB, and the client is reset when $q > 8
 ## Where the numbers come from
 
 The loopback timings were taken with `CLOCK_MONOTONIC_RAW`, the netem timings with `CLOCK_MONOTONIC`; the README names
-the clock in each section.
+the clock in each section, also for the IPC and recorder results.
 
 | Headline result | Producing script | Output file |
 |---|---|---|
