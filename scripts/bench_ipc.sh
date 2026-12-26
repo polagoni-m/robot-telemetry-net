@@ -6,6 +6,8 @@
 # Results: results/ipc/ipc.csv (one row per run), machine_rep*.txt, then
 # scripts/plot_ipc.py writes summary.md and plots.
 #
+# RT_MODES=0 runs only the SCHED_OTHER group, RT_MODES=1 only SCHED_FIFO.
+#
 # usage: scripts/bench_ipc.sh [--quick] [--reps "1 2 3"] [--no-ros]
 #   --reps  which repetitions to run (each appends its rows); run them one at
 #           a time on a busy machine, e.g. --reps 1, then --reps 2, ...
@@ -21,6 +23,7 @@ SIZES="64 1024 16384 65536"
 CPU_A="${CPU_A:-4}"   # two different physical cores (SMT siblings are 2k, 2k+1 here)
 CPU_B="${CPU_B:-6}"
 RT_PRIO="${RT_PRIO:-80}"
+RT_MODES="${RT_MODES:-0 1}"  # 0 = SCHED_OTHER, 1 = SCHED_FIFO + pinning
 ROS=1
 QUICK=0
 while [ $# -gt 0 ]; do
@@ -88,7 +91,7 @@ for rep in $REPS; do
     ps -eo pcpu,comm --sort=-pcpu | head -8 | sed 's/^/  /'
   } > "$M"
   cat "$M"
-  for rt in 0 1; do
+  for rt in $RT_MODES; do
     if [ "$rt" = 1 ]; then RTARGS=(--cpu-a "$CPU_A" --cpu-b "$CPU_B" --rt-prio "$RT_PRIO"); else RTARGS=(); fi
     for size in $SIZES; do
       for mode in latency throughput; do

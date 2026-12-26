@@ -77,6 +77,8 @@ def main():
               "Latency is the ping-pong **round trip** (A -> B -> A, one message in flight), in microseconds. "
               "Throughput is a one-way stream measured at the receiver. CRC is off on every path.\n")
     for rt in (0, 1):
+        if not any(k[5] == rt for k in med):
+            continue
         title = "SCHED_FIFO 80 + pinned to CPUs 4 and 6" if rt else "SCHED_OTHER, not pinned"
         md.append(f"\n## Round-trip latency, {title}: p50 / p99 / p99.9 (us)\n")
         md.append("| Transport | " + " | ".join(SIZE_LABEL[s] for s in SIZES) + " |")
@@ -156,7 +158,8 @@ def main():
         ax.set_title(f"RTT {label}")
         ax.grid(True, which="both", alpha=0.3)
     axes[0].legend(fontsize=7)
-    fig.suptitle("Same-host IPC round-trip latency (median of 3 runs; dashed = SCHED_FIFO + pinned)")
+    note = "; dashed = SCHED_FIFO + pinned" if any(k[5] == 1 for k in med) else ", SCHED_OTHER, not pinned"
+    fig.suptitle(f"Same-host IPC round-trip latency (median of 3 runs{note})")
     fig.tight_layout()
     fig.savefig(os.path.join(OUT, "ipc_latency.png"), dpi=110)
     plt.close(fig)
